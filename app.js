@@ -72,7 +72,7 @@ const DB = {
 };
 
 const defaults = () => ({
-  profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], steps: {}, startDate: null,
+  profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], steps: {}, stepsHealth: {}, startDate: null,
   settings: {
     lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'sun', provider: 'gemini',
     geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', stepGoal: 8000,
@@ -306,9 +306,9 @@ function renderSteps(day) {
     ${ring(steps / goal, 76, 'var(--mint)', 'var(--line)', 9, '<span style="font-size:24px">👟</span>')}
     <div class="grow"><div class="over" style="color:var(--mint)">${t('Steps', 'צעדים')}</div>
       <div><span style="font-size:28px;font-weight:800">${grouped(steps)}</span><span class="muted small"> / ${grouped(goal)}</span></div>
-      <div class="muted tiny">${D.steps[day] != null ? t('✏️ Entered by you', '✏️ הוזן ידנית') : t('Copy today’s steps from the Health app 🍎', 'העתיקו את הצעדים מאפליקציית Health 🍎')}</div>
+      <div class="muted tiny">${D.steps[day] == null ? t('Get them from Apple Health 🍎 or type them in', 'קבלו אותם מ-Apple Health 🍎 או הקלידו') : D.stepsHealth?.[day] ? t('🍎 From Apple Health', '🍎 מ-Apple Health') : t('✏️ Entered by you', '✏️ הוזן ידנית')}</div>
       ${steps >= goal ? `<div class="bold small" style="color:var(--mint)">${t('Goal smashed! 🎉', 'היעד הושג! 🎉')}</div>` : ''}</div></div>
-    <div class="row" style="margin-top:10px">${pill('✏️ ' + t('Enter steps', 'הזנת צעדים'), true, 'editSteps', day)}</div></div>`;
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${day === today() ? pill('🍎 ' + t('From Health', 'מ-Health'), true, 'healthSteps') : ''}${pill('✏️ ' + t('Enter steps', 'הזנת צעדים'), day !== today(), 'editSteps', day)}</div></div>`;
 }
 
 function renderWeekly() {
@@ -556,7 +556,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v5</div>
+    <div class="muted tiny center">Kalo web · v6</div>
   </div>`;
 }
 
@@ -898,7 +898,7 @@ Object.assign(ACT, {
   },
   editSteps(day) {
     dialog(t('Steps 👟', 'צעדים 👟'), `<p class="muted small">${t('iPhone: open the Health app → Steps, and copy today’s number.', 'אייפון: פתחו את אפליקציית Health ← צעדים, והעתיקו את המספר של היום.')}</p>${field(t('Steps', 'צעדים'), '', D.steps[day] ?? '', { id: 'steps-in', type: 'int' })}`,
-      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Save', 'שמירה'), cls: 'accent', fn: () => { const v = $('#steps-in').value.trim(); if (v === '') delete D.steps[day]; else D.steps[day] = clamp(Math.round(num(v)), 0, 200000); save(); } }]);
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Save', 'שמירה'), cls: 'accent', fn: () => { const v = $('#steps-in').value.trim(); if (D.stepsHealth) delete D.stepsHealth[day]; if (v === '') delete D.steps[day]; else D.steps[day] = clamp(Math.round(num(v)), 0, 200000); save(); } }]);
     setTimeout(() => $('#steps-in')?.focus(), 50); return 'skip';
   },
   // workouts
@@ -1147,6 +1147,63 @@ Object.assign(ACT, {
     return 'skip';
   },
 });
+// ---------- steps from Apple Health ----------
+// A web page can't read Apple Health, so a tiny iPhone Shortcut ("Kalo Steps") reads today's steps and
+// copies the number; Kalo then pastes it. Opening kalofit.github.io/?steps=1234 also works.
+const HEALTH_SHORTCUT = 'Kalo Steps';
+let healthPending = 0;
+function setHealthSteps(n, day = today()) {
+  const v = Math.round(n);
+  if (!(v >= 0 && v <= 200000)) return false;
+  D.steps[day] = v; (D.stepsHealth ||= {})[day] = true; save();
+  toast(t(`🍎 ${grouped(v)} steps from Apple Health`, `🍎 ${grouped(v)} צעדים מ-Apple Health`));
+  return true;
+}
+const parseSteps = (txt) => { const m = String(txt || '').replace(/[,\s ']/g, '').match(/\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+function healthGuide() {
+  const li = (en, heb) => `<li style="margin-bottom:6px">${t(en, heb)}</li>`;
+  dialog(t('Steps from Apple Health 🍎', 'צעדים מ-Apple Health 🍎'), `<div style="max-height:60vh;overflow-y:auto">
+    <p class="muted small">${t('Websites can’t open Apple Health directly, so set up a small iPhone Shortcut once (about 1 minute):', 'אתרים לא יכולים לפתוח את Apple Health ישירות, לכן מגדירים פעם אחת קיצור קטן באייפון (בערך דקה):')}</p>
+    <ol class="small" style="padding-inline-start:20px;line-height:1.45">
+      ${li('Open the <b>Shortcuts</b> app → tap <b>＋</b>.', 'פתחו את אפליקציית <b>קיצורים</b> ← לחצו <b>＋</b>.')}
+      ${li('Add <b>Find Health Samples</b>: Type <b>is Steps</b>, add filter <b>Start Date is Today</b>.', 'הוסיפו <b>חיפוש דגימות בריאות</b>: סוג <b>הוא צעדים</b>, והוסיפו מסנן <b>תאריך התחלה הוא היום</b>.')}
+      ${li('Add <b>Calculate Statistics</b> → <b>Sum</b>.', 'הוסיפו <b>חישוב סטטיסטיקה</b> ← <b>סכום</b>.')}
+      ${li('Add <b>Round Number</b>, then <b>Copy to Clipboard</b>.', 'הוסיפו <b>עיגול מספר</b>, ואז <b>העתקה ללוח</b>.')}
+      ${li(`Name it exactly <b>${HEALTH_SHORTCUT}</b> and allow Health access when asked.`, `קראו לו בדיוק <b>${HEALTH_SHORTCUT}</b> ואשרו גישה ל-Health כשתתבקשו.`)}
+    </ol>
+    <p class="muted small">${t('After that: tap <b>🍎 From Health</b>, the shortcut runs, come back to Kalo and tap <b>Paste</b>.', 'מעכשיו: לחצו <b>🍎 מ-Health</b>, הקיצור ירוץ, חזרו ל-Kalo ולחצו <b>הדבקה</b>.')}</p></div>`,
+    [{ label: t('Cancel', 'ביטול'), fn: () => {} },
+     { label: t('Done, get steps ▶️', 'מוכן, קבלו צעדים ▶️'), cls: 'accent', fn: () => { D.settings.healthReady = true; save(); runHealthShortcut(); } }]);
+}
+function runHealthShortcut() {
+  healthPending = Date.now();
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(HEALTH_SHORTCUT)}`;
+}
+function pasteHealthDialog() {
+  dialog(t('Steps from Apple Health 🍎', 'צעדים מ-Apple Health 🍎'), `<p class="muted small">${t('The shortcut copied today’s steps. Tap Paste to add them.', 'הקיצור העתיק את הצעדים של היום. לחצו הדבקה כדי להוסיף אותם.')}</p>
+    <button class="btn" data-a="pasteHealth">📋 ${t('Paste steps', 'הדבקת צעדים')}</button>
+    <div class="row" style="justify-content:center;gap:14px;margin-top:10px">
+      <button class="link muted small" data-a="healthAgain">▶️ ${t('Run shortcut again', 'הרצת הקיצור שוב')}</button>
+      <button class="link muted small" data-a="healthHelp">❓ ${t('Setup help', 'עזרה בהגדרה')}</button></div>`,
+    [{ label: t('Cancel', 'ביטול'), fn: () => {} }]);
+}
+Object.assign(ACT, {
+  healthSteps() { if (!D.settings.healthReady) healthGuide(); else runHealthShortcut(); return 'skip'; },
+  healthHelp() { healthGuide(); return 'skip'; },
+  healthAgain() { U.dialog = null; render(); runHealthShortcut(); return 'skip'; },
+  async pasteHealth() {
+    let txt = '';
+    try { txt = await navigator.clipboard.readText(); } catch { toast(t('Couldn’t read the clipboard — allow Paste and try again', 'לא הצלחנו לקרוא את הלוח — אשרו הדבקה ונסו שוב')); return 'skip'; }
+    const n = parseSteps(txt);
+    if (!setHealthSteps(n)) { toast(t('No step number found — run the shortcut first', 'לא נמצא מספר צעדים — הריצו קודם את הקיצור')); return 'skip'; }
+    U.dialog = null;
+  },
+});
+// coming back from the Shortcuts app → offer to paste
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && healthPending && Date.now() - healthPending < 5 * 60000) { healthPending = 0; U.day = today(); pasteHealthDialog(); }
+});
+
 // ---------- your own foods ----------
 const CF_EMOJIS = ['🍽️', '🍗', '🥩', '🐟', '🥚', '🧀', '🥛', '🍞', '🍚', '🍝', '🥗', '🥦', '🍎', '🍌', '🥜', '🍫', '🍪', '🍕', '🍔', '🌯', '🥙', '🍲', '🥤', '☕'];
 function customEditor(f) {
@@ -1239,6 +1296,12 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
   }
   U.ob = D.profile ? null : undefined;
   if (!D.profile) U.ob = null;
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('steps')) {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(qs.get('date') || '') ? qs.get('date') : today();
+    setTimeout(() => { setHealthSteps(parseSteps(qs.get("steps")), d); render(); }, 300);
+    history.replaceState(null, '', location.pathname);
+  }
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
