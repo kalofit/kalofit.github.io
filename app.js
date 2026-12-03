@@ -1,0 +1,1042 @@
+'use strict';
+/* Kalo web app — calorie, weight, workout and progress-photo tracker. Everything is stored on this device. */
+
+// ============================ helpers ============================
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v, d = 0) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : d; };
+const fmt = (n, dec = 1) => { const r = Number(n.toFixed(dec)); return Number.isInteger(r) ? String(r) : r.toFixed(dec).replace(/0+$/, '').replace(/\.$/, ''); };
+const grouped = (n) => Math.round(n).toLocaleString('en-US');
+const uid = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => iso(new Date());
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+let he = false;
+const t = (en, h) => (he ? h : en);
+const dfmt = (s, opts) => new Intl.DateTimeFormat(he ? 'he-IL' : 'en-GB', opts).format(new Date(s + 'T12:00:00'));
+const HE_DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+const EN_DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const dayShort = (s) => { const w = new Date(s + 'T12:00:00').getDay(); return he ? HE_DAYS[w] : EN_DAYS[w]; };
+
+// ============================ themes ============================
+const THEMES = [
+  ['sun', 'Sunshine', 'שמש', '☀️', '#0F0E0B', '#1B1915', '#26231C', '#332E24', '#FFD60A', '#FFE45C', '#FFAA00', '#FFF8E7', '#A9A291'],
+  ['ocean', 'Ocean', 'אוקיינוס', '🌊', '#081218', '#111E26', '#1A2A34', '#243844', '#4FD1FF', '#A0EBFF', '#2F8CFF', '#EAF8FF', '#8FA9B6'],
+  ['mint', 'Fresh mint', 'מנטה', '🌿', '#09120E', '#121E18', '#1B2A22', '#24382D', '#3EF0A0', '#A6FFD5', '#12B886', '#EBFFF4', '#8DAE9D'],
+  ['berry', 'Berry', 'פטל', '🍓', '#130A0F', '#211219', '#2E1A24', '#3E2430', '#FF5FA2', '#FFA6CB', '#E0337E', '#FFEEF5', '#B4919F'],
+  ['sunset', 'Sunset', 'שקיעה', '🌅', '#130C09', '#211611', '#2E1F18', '#3F2A20', '#FF8A3D', '#FFC07A', '#FF5E3A', '#FFF2E8', '#B59C8D'],
+  ['galaxy', 'Galaxy', 'גלקסיה', '🔮', '#0E0B16', '#181325', '#221B33', '#2F2545', '#B88CFF', '#DCC8FF', '#8A5CFF', '#F4EEFF', '#A197B8'],
+  ['lime', 'Neon lime', 'ליים ניאון', '⚡', '#0B0E07', '#151A10', '#1F2618', '#2B3421', '#C6FF3D', '#E8FF9E', '#8BD400', '#F6FFE6', '#9EAA8A'],
+  ['cherry', 'Cherry', 'דובדבן', '🍒', '#130909', '#201111', '#2D1818', '#3E2222', '#FF4D4D', '#FF9A8A', '#D7263D', '#FFEDEC', '#B59393'],
+  ['gold', 'Black gold', 'זהב שחור', '👑', '#000000', '#111111', '#1B1B1B', '#2A2A2A', '#E5B95C', '#F5DB9C', '#B8862E', '#FAF6EC', '#9C9686'],
+  ['ice', 'Ice', 'קרח', '🧊', '#0D0F12', '#171A1F', '#21252C', '#2E333B', '#E8EEF5', '#FFFFFF', '#A9B8C9', '#F7F9FC', '#959DA8'],
+].map(([id, en, h, emoji, bg, card, card2, line, accent, light, deep, text, muted]) => ({ id, en, he: h, emoji, bg, card, card2, line, accent, light, deep, text, muted }));
+
+function applyTheme() {
+  const p = THEMES.find((x) => x.id === D.settings.theme) || THEMES[0];
+  const r = document.documentElement.style;
+  for (const k of ['bg', 'card', 'card2', 'line', 'accent', 'light', 'deep', 'text', 'muted']) r.setProperty('--' + k, p[k]);
+  $('meta[name=theme-color]').setAttribute('content', p.bg);
+}
+function applyLang() {
+  he = D.settings.lang === 'he';
+  document.documentElement.lang = he ? 'he' : 'en';
+  document.documentElement.dir = he ? 'rtl' : 'ltr';
+}
+
+// ============================ storage (IndexedDB) ============================
+const DB = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('kalo', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  tx(mode, fn) {
+    return new Promise((res, rej) => {
+      const tx = this.db.transaction('kv', mode); const st = tx.objectStore('kv');
+      const req = fn(st);
+      tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error);
+    });
+  },
+  get(k) { return this.tx('readonly', (s) => s.get(k)); },
+  set(k, v) { return this.tx('readwrite', (s) => s.put(v, k)); },
+  del(k) { return this.tx('readwrite', (s) => s.delete(k)); },
+  keys() { return this.tx('readonly', (s) => s.getAllKeys()); },
+};
+
+const defaults = () => ({
+  profile: null, foods: [], weights: [], photos: [], products: [], workouts: [], steps: {}, startDate: null,
+  settings: {
+    lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'sun', provider: 'gemini',
+    geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', stepGoal: 8000,
+  },
+});
+let D = defaults();
+let saveTimer = 0;
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => DB.set('state', D).catch(() => toast(t('Could not save!', 'השמירה נכשלה!'))), 150); }
+
+const imgCache = new Map();
+async function putImg(id, dataUrl) { imgCache.set(id, dataUrl); await DB.set('img:' + id, dataUrl); }
+async function getImg(id) { if (imgCache.has(id)) return imgCache.get(id); const v = await DB.get('img:' + id); if (v) imgCache.set(id, v); return v; }
+function delImg(id) { if (!id) return; imgCache.delete(id); DB.del('img:' + id); }
+function hydrateImages() {
+  $$('img[data-img]').forEach(async (el) => { const v = await getImg(el.dataset.img); if (v) el.src = v; else el.style.visibility = 'hidden'; });
+}
+
+// ============================ nutrition ============================
+const ACT_MULT = [1.2, 1.375, 1.55, 1.725, 1.9];
+const actLabels = () => [
+  [t('Sedentary', 'יושבני'), t('Desk job, little exercise', 'עבודה משרדית, מעט ספורט')],
+  [t('Light', 'קל'), t('1–3 workouts / week', '1–3 אימונים בשבוע')],
+  [t('Moderate', 'בינוני'), t('3–5 workouts / week', '3–5 אימונים בשבוע')],
+  [t('Active', 'פעיל'), t('6–7 workouts / week', '6–7 אימונים בשבוע')],
+  [t('Athlete', 'ספורטאי'), t('Hard training, physical job', 'אימונים קשים, עבודה פיזית')],
+];
+const bmr = (sex, kg, cm, age) => 10 * kg + 6.25 * cm - 5 * age + (sex === 'male' ? 5 : -161);
+function targets(sex, kg, cm, age, act, goal) {
+  const tdee = bmr(sex, kg, cm, age) * ACT_MULT[clamp(act, 0, 4)];
+  const kcal = Math.max(goal === 'lose' ? tdee - 500 : goal === 'gain' ? tdee + 300 : tdee, sex === 'male' ? 1500 : 1200);
+  const protein = kg * (goal === 'lose' ? 2 : 1.8);
+  const fat = (kcal * 0.27) / 9;
+  const carbs = Math.max(0, (kcal - protein * 4 - fat * 9) / 4);
+  return { calorieGoal: Math.round(kcal), proteinG: Math.round(protein), carbsG: Math.round(carbs), fatG: Math.round(fat) };
+}
+const maintenance = (p, kg) => Math.round(bmr(p.sex, kg, p.heightCm, p.age) * ACT_MULT[clamp(p.activity, 0, 4)]);
+const bmi = (kg, cm) => kg / ((cm / 100) ** 2);
+const bmiLabel = (b) => (b < 18.5 ? t('Underweight', 'תת-משקל') : b < 25 ? t('Healthy', 'תקין') : b < 30 ? t('Overweight', 'עודף משקל') : t('Obese', 'השמנה'));
+const currentWeight = () => { const w = [...D.weights].sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1)); return w.length ? w[w.length - 1].kg : D.profile?.startWeight; };
+function streak() {
+  const days = new Set(D.foods.map((f) => f.date));
+  let d = today(); if (!days.has(d)) d = addDays(d, -1);
+  let n = 0; while (days.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+function greeting(name) {
+  const h = new Date().getHours();
+  if (h < 5) return t(`Late night, ${name} 🌙`, `לילה טוב, ${name} 🌙`);
+  if (h < 12) return t(`Good morning, ${name} ☀️`, `בוקר טוב, ${name} ☀️`);
+  if (h < 17) return t(`Good afternoon, ${name} 🌤️`, `צהריים טובים, ${name} 🌤️`);
+  if (h < 21) return t(`Good evening, ${name} 🌇`, `ערב טוב, ${name} 🌇`);
+  return t(`Good night, ${name} 🌙`, `לילה טוב, ${name} 🌙`);
+}
+
+// ============================ UI state ============================
+const U = {
+  tab: 'home', day: today(), progressTab: 'weight',
+  ob: null, // onboarding draft
+  sheet: null, // 'add'
+  dialog: null, // {title, body, actions:[{label, cls, fn}]}
+  review: null, // food draft
+  editor: null, // workout draft
+  scanner: null, // {mode}
+  viewer: null, // photo id
+  busy: null, // {text, img}
+};
+const ACT = {}; // click actions:  data-a="name" data-arg="..."
+const LIVE = {}; // live input handlers: data-live="name"
+
+// ============================ small components ============================
+const ring = (frac, size, color, track, stroke, inner) => {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, f = clamp(frac, 0, 1);
+  return `<div style="position:relative;width:${size}px;height:${size}px;flex:none">
+    <svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${track}" stroke-width="${stroke}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - f)}" style="transition:stroke-dashoffset .6s"/></svg>
+    <div style="position:absolute;inset:0;display:grid;place-items:center">${inner}</div></div>`;
+};
+const field = (label, bind, val, { unit = '', type = 'decimal', ph = '', id = '', live = '', area = false } = {}) => {
+  const mode = type === 'text' ? 'text' : type === 'int' ? 'numeric' : 'decimal';
+  const attrs = `${bind ? `data-bind="${bind}"` : ''} ${id ? `id="${id}"` : ''} ${live ? `data-live="${live}"` : ''} placeholder="${esc(ph)}"`;
+  const input = area ? `<textarea ${attrs} rows="2">${esc(val)}</textarea>`
+    : `<input ${attrs} value="${esc(val)}" inputmode="${mode}" ${type === 'text' ? 'type="text" autocomplete="off"' : 'type="text"'}>`;
+  return `<div class="field">${label ? `<label>${esc(label)}</label>` : ''}<div class="box">${input}${unit ? `<span class="unit">${esc(unit)}</span>` : ''}</div></div>`;
+};
+const pill = (label, on, a, arg = '') => `<button class="pill ${on ? 'on' : ''}" data-a="${a}" data-arg="${esc(arg)}">${esc(label)}</button>`;
+const chip = (label, sub, on, a, arg = '') => `<button class="chip ${on ? 'on' : ''}" data-a="${a}" data-arg="${esc(arg)}"><b>${esc(label)}</b>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</button>`;
+const ICON = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  workouts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M4 9l5-5M15 20l5-5M2.5 11.5l2-2M19.5 14.5l2-2M9.5 2.5l-2 2M16.5 21.5l-2-2"/></svg>',
+  progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M9 9a3 3 0 0 1 6 0M12 9l1.5-1.5"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+};
+let toastTimer = 0;
+function toast(msg) {
+  $('.toast')?.remove(); clearTimeout(toastTimer);
+  const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
+  toastTimer = setTimeout(() => el.remove(), 1800);
+}
+function dialog(title, body, actions) { U.dialog = { title, body, actions }; render(); }
+function alertBox(msg, title = t('Heads up 👀', 'רגע 👀')) {
+  const isKey = /API/.test(msg);
+  dialog(title, `<p>${esc(msg)}</p>`, isKey
+    ? [{ label: t('OK', 'הבנתי'), fn: () => {} }, { label: t('Open Settings', 'להגדרות'), cls: 'accent', fn: () => { U.tab = 'settings'; } }]
+    : [{ label: t('OK', 'הבנתי'), cls: 'accent', fn: () => {} }]);
+}
+function busy(text, img = null) { U.busy = text ? { text, img } : null; render(); }
+
+// ============================ rendering ============================
+let lastScroll = {};
+function render() {
+  applyLang(); applyTheme();
+  const app = $('#app');
+  if (!D.profile || U.ob) { app.innerHTML = renderOnboarding(); $('#ov').innerHTML = renderOverlays(); hydrateImages(); return; }
+  const key = U.tab;
+  const sc = window.scrollY;
+  let html = '';
+  if (U.review) html = renderReview();
+  else if (U.editor) html = renderEditor();
+  else {
+    html = { home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings }[U.tab]() + renderNav();
+  }
+  app.innerHTML = html;
+  $('#ov').innerHTML = renderOverlays();
+  hydrateImages();
+  if (lastScroll.key === key + !!U.review + !!U.editor) window.scrollTo(0, sc); else window.scrollTo(0, 0);
+  lastScroll.key = key + !!U.review + !!U.editor;
+}
+
+function renderNav() {
+  const item = (id, en, h) => `<button class="nav-item ${U.tab === id ? 'on' : ''}" data-a="tab" data-arg="${id}">${ICON[id]}<span>${t(en, h)}</span></button>`;
+  return `<nav class="nav"><div class="nav-in">${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
+    <div class="nav-add"><button data-a="openAdd" aria-label="${t('Add food', 'הוספת אוכל')}">${ICON.plus}</button></div>
+    ${item('progress', 'Progress', 'התקדמות')}${item('settings', 'Settings', 'הגדרות')}</div></nav>`;
+}
+
+function renderOverlays() {
+  let h = '';
+  if (U.sheet === 'add') {
+    const tile = (ic, title, sub, a, main = false, full = false) =>
+      `<button class="tile ${main ? 'main' : ''}" style="${full ? 'grid-column:1/-1' : ''}" data-a="${a}"><span class="ic">${ic}</span><span><b>${title}</b><br><span class="s">${sub}</span></span></button>`;
+    h += `<div class="scrim" data-a="closeSheet"><div class="sheet" data-stop><div class="handle"></div>
+      <h2 style="margin-bottom:14px">${t('What did you eat? 😋', 'מה אכלתם? 😋')}</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        ${tile('📸', t('Snap meal', 'צילום ארוחה'), t('AI calories', 'קלוריות ב-AI'), 'snapMeal', true)}
+        ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israeli products', 'מוצרים ישראליים'), 'scanFood')}
+        ${tile('🖼️', t('From gallery', 'מהגלריה'), t('Analyze a photo', 'ניתוח תמונה'), 'galleryMeal')}
+        ${tile('✍️', t('Manual', 'ידני'), t('Type it in', 'הקלדה'), 'manualFood')}
+        ${tile('🧾', t('Nutrition label', 'תווית תזונה'), t('Photograph the label on any package', 'צלמו את התווית על כל אריזה'), 'labelPhoto', false, true)}
+      </div></div></div>`;
+  }
+  if (U.scanner) h += renderScanner();
+  if (U.viewer) h += renderViewer();
+  if (U.dialog) {
+    const d = U.dialog;
+    h += `<div class="scrim mid" data-a="dlgDismiss"><div class="dialog" data-stop><h2 style="margin-bottom:10px">${esc(d.title)}</h2>${d.body}
+      <div class="acts">${d.actions.map((a, i) => `<button class="${a.cls || ''}" data-a="dlg" data-arg="${i}">${esc(a.label)}</button>`).join('')}</div></div></div>`;
+  }
+  if (U.busy) {
+    h += `<div class="busy">${U.busy.img ? `<div class="scanimg"><img src="${U.busy.img}"><div class="line"></div></div>` : '<div class="spinner"></div>'}
+      <h2>${esc(U.busy.text)}</h2>${U.busy.img ? `<div class="muted small">${t('Identifying foods and portions', 'מזהה מאכלים וכמויות')}</div>` : ''}</div>`;
+  }
+  return h;
+}
+
+// ============================ HOME ============================
+function renderHome() {
+  const p = D.profile, day = U.day;
+  const list = D.foods.filter((f) => f.date === day).sort((a, b) => b.time - a.time);
+  const sum = (k) => list.reduce((s, f) => s + (f[k] || 0), 0);
+  const kcal = sum('calories'), left = p.calorieGoal - kcal, ratio = kcal / p.calorieGoal;
+  const workouts = D.workouts.filter((w) => w.date === day);
+  const s = streak();
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+
+  // day strip: from the day you started until today (today first, scroll for history)
+  const start = D.startDate && D.startDate < today() ? D.startDate : today();
+  const days = []; for (let d = today(); d >= start && days.length < 400; d = addDays(d, -1)) days.push(d);
+  const has = new Set(D.foods.map((f) => f.date));
+  const strip = days.map((d) => `<button class="day ${d === day ? 'on' : ''}" data-a="day" data-arg="${d}"><div class="dw">${dayShort(d)}</div><div class="dn">${+d.slice(8)}</div>
+    <div class="dot" style="background:${has.has(d) ? (d === day ? 'var(--bg)' : 'var(--accent)') : 'transparent'}"></div></button>`).join('');
+
+  const mood = kcal === 0 ? t("Let's fuel up! Log your first bite 🍳", 'בואו נתחיל! תעדו את הביס הראשון 🍳')
+    : ratio < 0.5 ? t('Great start — keep it going! 🌱', 'התחלה מעולה — ממשיכים! 🌱')
+      : ratio <= 1 ? t("Looking good, you're on track! 💪", 'נראה מצוין, את/ה במסלול! 💪')
+        : t("A little over — no stress, tomorrow's a new day 💛", 'קצת מעל — בלי לחץ, מחר יום חדש 💛');
+  const face = kcal === 0 ? '🍽️' : ratio < 0.5 ? '🌱' : ratio <= 1 ? '😋' : '😅';
+  const macro = (lbl, emo, v, g, c) => `<div class="macro"><div class="lbl" style="color:${c}">${emo} ${lbl}</div>
+    <div class="val">${Math.round(v)}<small> / ${g}${t('g', 'ג׳')}</small></div><div class="bar"><i style="width:${clamp((v / g) * 100, 0, 100)}%;background:${c}"></i></div></div>`;
+
+  return `<div class="screen">
+    <div class="row between"><div class="grow"><div class="brand">KALO</div><h2 style="font-size:22px;font-weight:800">${esc(greeting(p.name))}</h2></div>
+      <div class="streak ${s > 0 ? 'hot' : ''}">🔥 ${s}</div></div>
+    ${isIOS && !standalone ? `<div class="banner">📲 ${t('Install Kalo: tap <b>Share</b> ⬆️ then <b>Add to Home Screen</b>.', 'התקינו את Kalo: לחצו על <b>שיתוף</b> ⬆️ ואז <b>הוספה למסך הבית</b>.')}</div>` : ''}
+    <div class="daystrip">${strip}</div>
+    <div class="sun"><div class="row"><div class="grow">
+        <div class="over">${left >= 0 ? t('Calories left', 'קלוריות שנותרו') : t('Over goal', 'מעל היעד')}</div>
+        <div class="big">${grouped(Math.abs(left))}</div>
+        <div class="soft small bold" style="margin-top:4px">${t(`${grouped(kcal)} eaten · ${grouped(p.calorieGoal)} goal`, `${grouped(kcal)} נאכלו · יעד ${grouped(p.calorieGoal)}`)}</div></div>
+        ${ring(ratio, 108, 'var(--bg)', 'color-mix(in srgb, var(--bg) 12%, transparent)', 12, `<span style="font-size:34px">${face}</span>`)}</div>
+      <div class="mood" style="margin-top:12px">${mood}</div></div>
+    <div class="macros">${macro(t('Protein', 'חלבון'), '🥩', sum('protein'), p.proteinG, 'var(--coral)')}${macro(t('Carbs', 'פחמ׳'), '🍞', sum('carbs'), p.carbsG, 'var(--sky)')}${macro(t('Fat', 'שומן'), '🥑', sum('fat'), p.fatG, 'var(--mint)')}</div>
+    ${renderSteps(day)}
+    ${renderWeekly()}
+    ${workouts.length ? `<div class="card tight tap" data-a="tab" data-arg="workouts"><div class="row"><div class="emoji" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">🏋️</div>
+      <div class="grow"><div class="bold ellipsis">${esc(workouts.map((w) => w.name).join(' · '))}</div>
+      <div class="muted small">${t(`${workouts.reduce((a, w) => a + w.exercises.length, 0)} exercises · ${workouts.reduce((a, w) => a + setCount(w), 0)} sets — nice work! 🙌`, `${workouts.reduce((a, w) => a + w.exercises.length, 0)} תרגילים · ${workouts.reduce((a, w) => a + setCount(w), 0)} סטים — כל הכבוד! 🙌`)}</div></div></div></div>` : ''}
+    <h2 style="margin-top:4px">${day === today() ? t("Today's food", 'האוכל של היום') : esc(dfmt(day, { weekday: 'long', day: 'numeric', month: 'short' }))}</h2>
+    ${list.length ? list.map(foodRow).join('') : `<div class="card"><div class="row"><div class="emoji lg" style="background:color-mix(in srgb, var(--mint) 15%, transparent)">🥗</div>
+      <div><div class="bold">${t('Nothing logged yet', 'עוד לא תועד כלום')}</div><div class="muted small">${t('Tap the + to snap a meal or scan a barcode.', 'לחצו על ה-+ כדי לצלם ארוחה או לסרוק ברקוד.')}</div></div></div></div>`}
+  </div>`;
+}
+function foodRow(f) {
+  const time = new Date(f.time).toLocaleTimeString(he ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `<div class="card tight"><div class="food">
+    <div class="thumb">${f.imageId ? `<img data-img="${f.imageId}" alt="">` : (f.source === 'barcode' || f.source === 'custom' ? '🏷️' : '🍽️')}</div>
+    <div class="grow"><div class="row" style="gap:8px"><div class="bold ellipsis grow">${esc(f.name)}</div><span class="muted tiny">${time}</span></div>
+      <div class="accent xbold">${f.calories} ${t('kcal', 'קק״ל')}</div>
+      <div class="dots"><span><i style="background:var(--coral)"></i>${Math.round(f.protein)}g</span><span><i style="background:var(--sky)"></i>${Math.round(f.carbs)}g</span><span><i style="background:var(--mint)"></i>${Math.round(f.fat)}g</span></div></div>
+    <button class="iconbtn" data-a="delFood" data-arg="${f.id}" aria-label="${t('Delete', 'מחיקה')}">🗑️</button></div></div>`;
+}
+
+function renderSteps(day) {
+  const goal = D.settings.stepGoal || 8000, steps = D.steps[day] || 0;
+  return `<div class="card"><div class="row" style="gap:14px">
+    ${ring(steps / goal, 76, 'var(--mint)', 'var(--line)', 9, '<span style="font-size:24px">👟</span>')}
+    <div class="grow"><div class="over" style="color:var(--mint)">${t('Steps', 'צעדים')}</div>
+      <div><span style="font-size:28px;font-weight:800">${grouped(steps)}</span><span class="muted small"> / ${grouped(goal)}</span></div>
+      <div class="muted tiny">${D.steps[day] != null ? t('✏️ Entered by you', '✏️ הוזן ידנית') : t('Copy today’s steps from the Health app 🍎', 'העתיקו את הצעדים מאפליקציית Health 🍎')}</div>
+      ${steps >= goal ? `<div class="bold small" style="color:var(--mint)">${t('Goal smashed! 🎉', 'היעד הושג! 🎉')}</div>` : ''}</div></div>
+    <div class="row" style="margin-top:10px">${pill('✏️ ' + t('Enter steps', 'הזנת צעדים'), true, 'editSteps', day)}</div></div>`;
+}
+
+function renderWeekly() {
+  const p = D.profile;
+  const from = [addDays(today(), -6), D.startDate || today()].sort()[1];
+  const by = {}; D.foods.filter((f) => f.date >= from && f.date <= today()).forEach((f) => { by[f.date] = (by[f.date] || 0) + f.calories; });
+  const n = Object.keys(by).length, maint = maintenance(p, currentWeight());
+  let body;
+  if (!n) body = `<div class="muted small">${t(`Log food to see your weekly average vs. your maintenance (${grouped(maint)} kcal/day).`, `תעדו אוכל כדי לראות ממוצע שבועי מול קלוריות התחזוקה שלך (${grouped(maint)} קק״ל ליום).`)}</div>`;
+  else {
+    const avg = Math.round(Object.values(by).reduce((a, b) => a + b, 0) / n), diff = avg - maint, mx = Math.max(avg, maint);
+    const kg = (diff * n) / 7700;
+    const bar = (l, v, c) => `<div class="cmp"><span class="l">${l}</span><span class="b"><i style="width:${clamp((v / mx) * 100, 3, 100)}%;background:${c}"></i></span><span class="v">${grouped(v)}</span></div>`;
+    const msg = Math.abs(diff) < 100 ? t('⚖️ Right at maintenance — your weight should stay steady.', '⚖️ בדיוק בתחזוקה — המשקל אמור להישאר יציב.')
+      : diff < 0 ? t(`🔥 ${grouped(-diff)} kcal/day under maintenance ≈ ${fmt(-kg, 2)} kg less this week`, `🔥 ${grouped(-diff)} קק״ל ליום מתחת לתחזוקה ≈ ${fmt(-kg, 2)} ק״ג פחות השבוע`)
+        : t(`📈 ${grouped(diff)} kcal/day over maintenance ≈ +${fmt(kg, 2)} kg this week`, `📈 ${grouped(diff)} קק״ל ליום מעל התחזוקה ≈ +${fmt(kg, 2)} ק״ג השבוע`);
+    body = `${bar(t('Your average', 'הממוצע שלך'), avg, diff <= 0 ? 'var(--mint)' : 'var(--coral)')}<div style="height:8px"></div>${bar(t('Maintenance', 'תחזוקה'), maint, 'var(--muted)')}
+      <div class="bold small" style="margin-top:12px">${msg}</div>`;
+  }
+  return `<div class="card"><div class="row" style="margin-bottom:12px"><span style="font-size:20px">📊</span><h2 class="grow">${t('This week', 'השבוע')}</h2>
+    <span class="muted tiny">${t(`${n}/7 days logged`, `${n}/7 ימים תועדו`)}</span></div>${body}</div>`;
+}
+
+// ============================ REVIEW (after scan / manual) ============================
+function renderReview() {
+  const r = U.review;
+  const per = r.per100g;
+  const conf = r.confidence ? { low: t('Low confidence — double-check', 'ביטחון נמוך — כדאי לבדוק'), medium: t('Medium confidence', 'ביטחון בינוני'), high: t('High confidence', 'ביטחון גבוה') }[r.confidence] || r.confidence : '';
+  const showSaveProduct = r.barcode && r.source !== 'barcode' && r.source !== 'custom';
+  return `<div class="full" style="position:static"><div class="inner">
+    <div class="topbar"><button class="back" data-a="cancelReview">←</button><h2 class="grow">${r.productOnly ? t('New product', 'מוצר חדש') : r.source === 'manual' ? t('Add food', 'הוספת אוכל') : t('Check & save', 'בדיקה ושמירה')}</h2></div>
+    ${r.preview ? `<img src="${r.preview}" style="width:100%;max-height:260px;object-fit:cover;border-radius:24px">` : ''}
+    ${r.items?.length ? `<div class="card tight"><div class="over" style="margin-bottom:6px">${t('What the AI sees', 'מה ה-AI רואה')}</div>${r.items.map((i) => `<div class="small">• ${esc(i)}</div>`).join('')}
+      ${conf ? `<div class="tiny accent bold" style="margin-top:8px">${esc(conf)}</div>` : ''}${r.notes ? `<div class="tiny muted">${esc(r.notes)}</div>` : ''}</div>` : (r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : '')}
+    ${r.barcode ? `<div class="muted tiny">${t('Barcode', 'ברקוד')} ${esc(r.barcode)}</div>` : ''}
+    ${field(t('Name', 'שם'), 'review.name', r.name, { type: 'text', ph: t('e.g. Shakshuka', 'למשל שקשוקה') })}
+    ${per ? `<div class="over">${t('Values per 100 g', 'ערכים ל-100 גרם')}</div>` : ''}
+    <div class="row">${field(t('Calories', 'קלוריות'), 'review.calories', r.calories ? fmt(r.calories, 0) : '', { unit: t('kcal', 'קק״ל'), live: 'review' })}</div>
+    <div class="row">${field(t('Protein', 'חלבון'), 'review.protein', r.protein ? fmt(r.protein) : '', { unit: 'g', live: 'review' })}${field(t('Carbs', 'פחמ׳'), 'review.carbs', r.carbs ? fmt(r.carbs) : '', { unit: 'g', live: 'review' })}${field(t('Fat', 'שומן'), 'review.fat', r.fat ? fmt(r.fat) : '', { unit: 'g', live: 'review' })}</div>
+    ${per ? `${field(r.productOnly ? t('Usual serving', 'מנה רגילה') : t('How much did you eat?', 'כמה אכלתם?'), 'review.grams', fmt(r.grams || 100, 0), { unit: t('g', 'ג׳'), live: 'review' })}
+      ${r.productOnly ? '' : `<div class="card tight"><div class="row between"><span class="muted">${t('Total', 'סה״כ')}</span><span id="rv-total" class="accent xbold" style="font-size:20px"></span></div></div>`}` : ''}
+    ${showSaveProduct && !r.productOnly ? `<label class="check"><input type="checkbox" data-bind="review.saveProduct" ${r.saveProduct ? 'checked' : ''}> ${t('Save to My products — recognize this barcode next time', 'שמירה במוצרים שלי — הברקוד יזוהה בפעם הבאה')}</label>` : ''}
+    <div style="flex:1"></div>
+    <button class="btn" data-a="saveReview">${r.productOnly ? t('Save product 🏷️', 'שמירת מוצר 🏷️') : t('Log it ✅', 'תיעוד ✅')}</button>
+  </div></div>`;
+}
+LIVE.review = () => {
+  const r = U.review, el = $('#rv-total'); if (!el || !r?.per100g) return;
+  const g = num(r.grams, 100) / 100;
+  el.textContent = `${Math.round(num(r.calories) * g)} ${t('kcal', 'קק״ל')} · P ${fmt(num(r.protein) * g, 0)} · C ${fmt(num(r.carbs) * g, 0)} · F ${fmt(num(r.fat) * g, 0)}`;
+};
+
+// ============================ WORKOUTS ============================
+const EXERCISES = [['Bench press', 'לחיצת חזה'], ['Incline dumbbell press', 'לחיצת חזה בשיפוע'], ['Push-ups', 'שכיבות סמיכה'], ['Chest fly', 'פרפר'], ['Overhead press', 'לחיצת כתפיים'],
+  ['Lateral raises', 'הרחקת כתפיים'], ['Triceps pushdown', 'פשיטת מרפקים בפולי'], ['Dips', 'מקבילים'], ['Pull-ups', 'מתח'], ['Lat pulldown', 'פולי עליון'], ['Barbell row', 'חתירה עם מוט'],
+  ['Seated cable row', 'חתירה בפולי תחתון'], ['Biceps curl', 'כפיפת מרפקים'], ['Hammer curl', 'כפיפת פטישים'], ['Squat', 'סקוואט'], ['Deadlift', 'דדליפט'], ['Romanian deadlift', 'דדליפט רומני'],
+  ['Leg press', 'לחיצת רגליים'], ['Lunges', 'מכרעים'], ['Leg curl', 'כפיפת ברכיים'], ['Leg extension', 'פשיטת ברכיים'], ['Hip thrust', 'היפ תראסט'], ['Calf raises', 'הרמות עקבים'],
+  ['Plank', 'פלאנק'], ['Crunches', 'כפיפות בטן'], ['Running', 'ריצה'], ['Cycling', 'רכיבה על אופניים'], ['Rowing machine', 'מכונת חתירה'], ['Jump rope', 'קפיצה בחבל']];
+const quickNames = () => [t('Push day', 'יום דחיפה'), t('Pull day', 'יום משיכה'), t('Leg day', 'יום רגליים'), t('Upper body', 'פלג גוף עליון'), t('Lower body', 'פלג גוף תחתון'), t('Full body', 'כל הגוף'), t('Cardio', 'אירובי'), t('Running', 'ריצה')];
+const setCount = (w) => w.exercises.reduce((a, e) => a + e.sets.length, 0);
+const volume = (w) => w.exercises.reduce((a, e) => a + e.sets.reduce((b, s) => b + s.reps * s.kg, 0), 0);
+function wEmoji(n) {
+  const s = n.toLowerCase();
+  if (/leg|רגל|squat|lower|תחתון/.test(s)) return '🦵';
+  if (/run|ריצ|cardio|אירובי/.test(s)) return '🏃';
+  if (/pull|משיכ|back|גב/.test(s)) return '🧗';
+  if (/push|דחיפ|chest|חזה/.test(s)) return '💥';
+  if (/yoga|יוגה|stretch|מתיח/.test(s)) return '🧘';
+  if (/bike|cycl|אופני/.test(s)) return '🚴';
+  if (/swim|שחי/.test(s)) return '🏊';
+  return '🏋️';
+}
+function renderWorkouts() {
+  const from = addDays(today(), -6);
+  const week = D.workouts.filter((w) => w.date >= from);
+  const sets = week.reduce((a, w) => a + setCount(w), 0), kg = week.reduce((a, w) => a + volume(w), 0);
+  const msg = week.length === 0 ? t('Time to move! Your first workout is waiting 💥', 'הגיע הזמן לזוז! האימון הראשון מחכה 💥')
+    : week.length < 3 ? t('Nice! Keep the momentum going 🚀', 'יפה! ממשיכים עם המומנטום 🚀') : t("You're on fire this week! 🔥", 'את/ה בוער/ת השבוע! 🔥');
+  const list = [...D.workouts].sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
+  return `<div class="screen"><h1>${t('Workouts', 'אימונים')} 🏋️</h1>
+    <div class="sun"><div class="over">${t('Last 7 days', '7 הימים האחרונים')}</div>
+      <div class="row" style="align-items:baseline;gap:8px"><span class="big">${week.length}</span><span class="soft bold" style="font-size:20px">${t('workouts', 'אימונים')}</span></div>
+      <div class="row bold" style="gap:18px;margin:8px 0;font-size:18px"><span>🔁 ${sets} ${t('sets', 'סטים')}</span><span>🏋️ ${grouped(kg)} ${t('kg lifted', 'ק״ג הורמו')}</span></div>
+      <div class="bold">${msg}</div></div>
+    <button class="btn" data-a="newWorkout">＋ ${t('New workout', 'אימון חדש')}</button>
+    ${list.length ? list.map((w) => `<div class="card tap" data-a="editWorkout" data-arg="${w.id}">
+      <div class="row"><div class="emoji">${wEmoji(w.name)}</div><div class="grow"><div class="bold ellipsis">${esc(w.name)}</div>
+        <div class="muted tiny">${esc(w.date === today() ? t('Today', 'היום') : dfmt(w.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${w.minutes ? ` · ${w.minutes} ${t('min', 'דק׳')}` : ''}</div></div>
+        <button class="pill" data-a="repeatWorkout" data-arg="${w.id}">🔁 ${t('Repeat', 'חזרה')}</button></div>
+      <div class="row wrap" style="gap:6px;margin-top:10px"><span class="spill">${w.exercises.length} ${t('exercises', 'תרגילים')}</span><span class="spill">${setCount(w)} ${t('sets', 'סטים')}</span>${volume(w) ? `<span class="spill">${grouped(volume(w))} ${t('kg', 'ק״ג')}</span>` : ''}</div>
+      ${w.exercises.length ? `<div class="muted small ellipsis" style="margin-top:8px">${esc(w.exercises.map((e) => e.name).join(' · '))}</div>` : ''}</div>`).join('')
+    : `<div class="card"><div class="row"><div class="emoji lg" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">💪</div><div><div class="bold">${t('No workouts yet', 'עוד אין אימונים')}</div>
+      <div class="muted small">${t('Log what you trained — name it, add exercises, sets, reps and weight.', 'תעדו את האימון — שם, תרגילים, סטים, חזרות ומשקל.')}</div></div></div></div>`}
+  </div>${''}`;
+}
+function renderEditor() {
+  const e = U.editor, y = addDays(today(), -1);
+  return `<div class="full" style="position:static"><div class="inner">
+    <div class="topbar"><button class="back" data-a="closeEditor">←</button><h2 class="grow">${e.isNew ? t('New workout', 'אימון חדש') : t('Edit workout', 'עריכת אימון')}</h2>
+      ${e.isNew ? '' : `<button class="iconbtn" data-a="deleteWorkout">🗑️</button>`}</div>
+    ${field(t('Workout name', 'שם האימון'), 'editor.name', e.name, { type: 'text', id: 'ed-name' })}
+    <div class="pills">${quickNames().map((q) => pill(q, e.name === q, 'quickName', q)).join('')}</div>
+    <div class="over">${t('When', 'מתי')}</div>
+    <div class="row">${pill(t('Today', 'היום'), e.date === today(), 'edDate', today())}${pill(t('Yesterday', 'אתמול'), e.date === y, 'edDate', y)}
+      ${e.date !== today() && e.date !== y ? pill(dfmt(e.date, { day: 'numeric', month: 'short' }), true, 'noop') : ''}<div class="grow"></div>
+      <div style="width:130px">${field('', 'editor.minutes', e.minutes, { type: 'int', ph: t('Minutes', 'דקות') })}</div></div>
+    <h2 style="margin-top:6px">${t('Exercises', 'תרגילים')}</h2>
+    ${e.exercises.map((ex, i) => `<div class="card tight">
+      <div class="row"><span class="num">${i + 1}</span><div class="grow">${field('', `editor.exercises.${i}.name`, ex.name, { type: 'text', ph: t('Exercise', 'תרגיל') })}</div>
+        <button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
+      <div class="setrow muted tiny" style="margin-top:10px"><span class="center">${t('Set', 'סט')}</span><span class="center">${t('Reps', 'חזרות')}</span><span class="center">${t('Weight (kg)', 'משקל (ק״ג)')}</span><span></span></div>
+      ${ex.sets.map((s, j) => `<div class="setrow"><span class="accent xbold center">${j + 1}</span>
+        <input inputmode="numeric" data-bind="editor.exercises.${i}.sets.${j}.reps" value="${esc(s.reps)}">
+        <input inputmode="decimal" data-bind="editor.exercises.${i}.sets.${j}.kg" value="${esc(s.kg)}">
+        <button class="iconbtn" style="width:36px;height:36px;font-size:14px" data-a="rmSet" data-arg="${i}:${j}">✕</button></div>`).join('')}
+      <button class="link small" style="margin-top:10px;padding:6px 0" data-a="addSet" data-arg="${i}">＋ ${t('Add set', 'הוספת סט')}</button></div>`).join('')}
+    <button class="btn ghost" data-a="pickExercise">＋ ${t('Add exercise', 'הוספת תרגיל')}</button>
+    ${field(t('Notes (optional)', 'הערות (לא חובה)'), 'editor.notes', e.notes, { type: 'text', area: true })}
+    <div style="flex:1"></div>
+    <button class="btn" data-a="saveWorkout">${t('Save workout 💪', 'שמירת אימון 💪')}</button>
+  </div></div>`;
+}
+function exercisePicker() {
+  const list = () => {
+    const q = ($('#ex-q')?.value || '').trim();
+    const all = EXERCISES.map(([en, h]) => (he ? h : en));
+    const shown = all.filter((n) => !q || n.toLowerCase().includes(q.toLowerCase()));
+    return (q && !shown.some((n) => n.toLowerCase() === q.toLowerCase()) ? `<button class="accent bold" data-a="addExercise" data-arg="${esc(q)}">＋ ${t(`Add “${esc(q)}”`, `הוספת ״${esc(q)}״`)}</button>` : '')
+      + shown.map((n) => `<button data-a="addExercise" data-arg="${esc(n)}">${esc(n)}</button>`).join('');
+  };
+  LIVE.exq = () => { $('#ex-list').innerHTML = list(); };
+  dialog(t('Add exercise', 'הוספת תרגיל'), `${field('', '', '', { type: 'text', id: 'ex-q', live: 'exq', ph: t('Search or type a name', 'חיפוש או שם חדש') })}
+    <div id="ex-list" class="pick-list" style="max-height:44vh;overflow-y:auto;margin-top:8px">${list()}</div>`, [{ label: t('Close', 'סגירה'), fn: () => {} }]);
+}
+
+// ============================ PROGRESS ============================
+function renderProgress() {
+  return `<div class="screen"><div class="seg"><button class="${U.progressTab === 'weight' ? 'on' : ''}" data-a="ptab" data-arg="weight">⚖️ ${t('Weight', 'משקל')}</button>
+    <button class="${U.progressTab === 'photos' ? 'on' : ''}" data-a="ptab" data-arg="photos">📸 ${t('Photos', 'תמונות')}</button></div>
+    ${U.progressTab === 'weight' ? renderWeight() : renderPhotos()}</div>`;
+}
+function renderWeight() {
+  const p = D.profile, cur = currentWeight(), change = cur - p.startWeight;
+  const total = p.startWeight - p.goalWeight, done = p.startWeight - cur;
+  const frac = Math.abs(total) < 0.01 ? 1 : clamp(done / total, 0, 1);
+  const b = bmi(cur, p.heightCm), toGoal = Math.abs(cur - p.goalWeight);
+  const sorted = [...D.weights].sort((a, c) => (a.date === c.date ? a.id - c.id : a.date < c.date ? -1 : 1));
+  const goodDir = p.goalWeight < p.startWeight ? change < 0 : p.goalWeight > p.startWeight ? change > 0 : Math.abs(change) < 1;
+  return `<div class="sun"><div class="over">${t('Current weight', 'משקל נוכחי')}</div>
+      <div class="row between" style="align-items:flex-end"><div><span class="big">${fmt(cur)}</span> <span class="bold" style="font-size:20px">${t('kg', 'ק״ג')}</span></div>
+        <div class="xbold" style="font-size:20px">${Math.abs(change) < 0.05 ? '0' : (change > 0 ? '+' : '−') + fmt(Math.abs(change))} ${t('kg', 'ק״ג')} ${Math.abs(change) >= 0.05 && goodDir ? '🎉' : ''}</div></div>
+      <div class="bar" style="margin:14px 0 8px;height:10px;background:color-mix(in srgb, var(--bg) 14%, transparent)"><i style="width:${frac * 100}%;background:var(--bg)"></i></div>
+      <div class="row between soft small bold"><span>${t('Start', 'התחלה')} ${fmt(p.startWeight)} ${t('kg', 'ק״ג')}</span><span>🎯 ${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</span></div>
+      <button class="btn dark" style="margin-top:14px" data-a="logWeight">${t('Log weight', 'תיעוד משקל')}</button></div>
+    <div class="stats3"><div class="stat"><div>🧮</div><div class="over">BMI</div><div class="v">${fmt(b)}</div><div class="small bold" style="color:${b >= 18.5 && b < 25 ? 'var(--mint)' : 'var(--deep)'}">${bmiLabel(b)}</div></div>
+      <div class="stat"><div>📏</div><div class="over">${t('Height', 'גובה')}</div><div class="v">${p.heightCm}</div><div class="muted small">${t('cm', 'ס״מ')}</div></div>
+      <div class="stat"><div>🎯</div><div class="over">${t('To goal', 'עד היעד')}</div><div class="v">${fmt(toGoal)}</div><div class="muted small">${t('kg', 'ק״ג')}</div></div></div>
+    <div class="card"><div class="over" style="margin-bottom:8px">${t('Trend', 'מגמה')}</div>${sorted.length < 2 ? `<div class="muted">${t('Log your weight a few times to see your trend line 📈', 'תעדו משקל כמה פעמים כדי לראות גרף 📈')}</div>` : chart(sorted, p.goalWeight)}</div>
+    <h2>${t('History', 'היסטוריה')}</h2>
+    ${[...sorted].reverse().map((w) => `<div class="card tight"><div class="row"><span class="grow muted">${esc(dfmt(w.date, { day: 'numeric', month: 'short', year: 'numeric' }))}</span>
+      <b>${fmt(w.kg)} ${t('kg', 'ק״ג')}</b><button class="iconbtn" data-a="delWeight" data-arg="${w.id}">🗑️</button></div></div>`).join('')}`;
+}
+function chart(data, goal) {
+  const W = 320, H = 150, pad = 10;
+  const vals = data.map((d) => d.kg).concat(goal);
+  const mn = Math.min(...vals) - 1, mx = Math.max(...vals) + 1;
+  const x = (i) => pad + (i * (W - 2 * pad)) / Math.max(1, data.length - 1);
+  const y = (v) => pad + ((mx - v) * (H - 2 * pad)) / (mx - mn);
+  const pts = data.map((d, i) => `${x(i)},${y(d.kg)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;direction:ltr">
+    <line x1="${pad}" x2="${W - pad}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--mint)" stroke-dasharray="5 5" stroke-width="1.5"/>
+    <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    ${data.map((d, i) => `<circle cx="${x(i)}" cy="${y(d.kg)}" r="4" fill="var(--accent)"/>`).join('')}</svg>`;
+}
+function renderPhotos() {
+  const ph = [...D.photos].sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1));
+  const tag = (p) => `${esc(dfmt(p.date, { day: 'numeric', month: 'short' }))}${p.weightKg ? ` · ${fmt(p.weightKg)} ${t('kg', 'ק״ג')}` : ''}`;
+  let ba = '';
+  if (ph.length >= 2) {
+    const a = ph[0], b = ph[ph.length - 1];
+    const ch = a.weightKg && b.weightKg ? b.weightKg - a.weightKg : null;
+    ba = `<div class="card"><div class="row between" style="margin-bottom:10px"><h3>${t('Before & after ✨', 'לפני ואחרי ✨')}</h3>${ch != null ? `<b class="accent">${ch > 0 ? '+' : ch < 0 ? '−' : ''}${fmt(Math.abs(ch))} ${t('kg', 'ק״ג')}</b>` : ''}</div>
+      <div class="ba">${[a, b].map((p) => `<div class="ph" data-a="viewPhoto" data-arg="${p.id}"><img data-img="${p.imageId}"><div class="tag">${tag(p)}</div></div>`).join('')}</div></div>`;
+  }
+  return `<div class="card"><h3>📸 ${t('Progress photos', 'תמונות התקדמות')}</h3><div class="muted small" style="margin:4px 0 12px">${t('Same spot, same light, every week or two. You can add your weight to each photo.', 'אותו מקום, אותה תאורה, כל שבוע-שבועיים. אפשר להוסיף משקל לכל תמונה.')}</div>
+      <div class="row"><button class="btn" data-a="photoCamera">📷 ${t('Camera', 'מצלמה')}</button><button class="btn ghost" data-a="photoGallery">🖼️ ${t('Gallery', 'גלריה')}</button></div></div>
+    ${ba}
+    ${ph.length ? `<div class="grid3">${[...ph].reverse().map((p) => `<div class="ph" data-a="viewPhoto" data-arg="${p.id}"><img data-img="${p.imageId}"><div class="tag">${tag(p)}</div></div>`).join('')}</div>`
+    : `<div class="card center muted">${t('No photos yet — your future self will thank you 💛', 'עוד אין תמונות — העצמי העתידי שלך יודה לך 💛')}</div>`}`;
+}
+function renderViewer() {
+  const p = D.photos.find((x) => x.id === U.viewer); if (!p) return '';
+  return `<div class="scrim mid" data-a="closeViewer"><div class="dialog viewer" data-stop><img data-img="${p.imageId}">
+    <div class="row between" style="margin-top:12px"><div><b>${esc(dfmt(p.date, { day: 'numeric', month: 'long', year: 'numeric' }))}</b>${p.weightKg ? `<div class="muted small">⚖️ ${fmt(p.weightKg)} ${t('kg', 'ק״ג')}</div>` : ''}</div>
+    <div class="row"><button class="pill" data-a="photoWeight" data-arg="${p.id}">⚖️</button><button class="pill" data-a="delPhoto" data-arg="${p.id}">🗑️</button><button class="pill on" data-a="closeViewer">${t('Close', 'סגירה')}</button></div></div></div></div>`;
+}
+
+// ============================ SETTINGS ============================
+function renderSettings() {
+  const p = D.profile, s = D.settings;
+  const title = (e, x) => `<div class="row" style="margin-bottom:10px"><span style="font-size:18px">${e}</span><h2>${x}</h2></div>`;
+  return `<div class="screen"><h1>${t('Settings', 'הגדרות')} ⚙️</h1>
+    <div class="sun" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--bg) 10%, transparent)">😎</div>
+      <div class="grow"><h2>${esc(p.name)}</h2><div class="soft small">${p.sex === 'male' ? t('Male', 'זכר') : t('Female', 'נקבה')} · ${p.age} · ${p.heightCm} ${t('cm', 'ס״מ')} · ${actLabels()[p.activity][0]}</div>
+      <div class="soft small">${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</div></div></div>
+      <button class="btn dark sm" style="margin-top:12px" data-a="editProfile">✏️ ${t('Edit profile & recalculate', 'עריכת פרופיל וחישוב מחדש')}</button></div>
+
+    <div class="card">${title('🎨', t('Color theme', 'ערכת צבעים'))}<div class="muted small" style="margin:-4px 0 12px">${t('Pick the look you like — it changes the whole app.', 'בחרו את המראה שאתם אוהבים — זה משנה את כל האפליקציה.')}</div>
+      <div class="themes">${THEMES.map((th) => { const on = s.theme === th.id; return `<button class="sw" data-a="theme" data-arg="${th.id}" style="background:${th.bg};border-color:${on ? th.accent : th.line};border-width:${on ? 2.5 : 1}px">
+        <div class="g" style="background:linear-gradient(135deg,${th.light},${th.accent},${th.deep});color:${th.bg}">${on ? '✓' : th.emoji}</div><div class="c" style="background:${th.card2}"></div>
+        <div class="n" style="color:${on ? th.accent : th.text}">${he ? th.he : th.en}</div></button>`; }).join('')}</div></div>
+
+    <div class="card">${title('🌍', t('Language', 'שפה'))}<div class="row">${chip('English', '', !he, 'lang', 'en')}${chip('עברית', '', he, 'lang', 'he')}</div></div>
+
+    <div class="card">${title('🎯', t('Daily targets', 'יעדים יומיים'))}
+      <div class="col">${field(t('Calories', 'קלוריות'), '', p.calorieGoal, { id: 'tg-kcal', type: 'int', unit: t('kcal', 'קק״ל') })}
+      <div class="row">${field(t('Protein', 'חלבון'), '', p.proteinG, { id: 'tg-p', type: 'int', unit: 'g' })}${field(t('Carbs', 'פחמ׳'), '', p.carbsG, { id: 'tg-c', type: 'int', unit: 'g' })}${field(t('Fat', 'שומן'), '', p.fatG, { id: 'tg-f', type: 'int', unit: 'g' })}</div>
+      ${field(t('Daily steps 👟', 'צעדים ביום 👟'), '', s.stepGoal, { id: 'tg-steps', type: 'int' })}
+      <button class="btn" data-a="saveTargets">${t('Save targets', 'שמירת יעדים')}</button></div></div>
+
+    <div class="card">${title('🤖', t('AI food scanner', 'סורק אוכל AI'))}
+      <div class="row">${chip('Gemini', t('Free tier', 'חינמי'), s.provider === 'gemini', 'provider', 'gemini')}${chip('Claude', t('Paid, very accurate', 'בתשלום, מדויק מאוד'), s.provider === 'claude', 'provider', 'claude')}</div>
+      <div class="col" style="margin-top:12px">
+      ${s.provider === 'gemini' ? `<div class="muted small">${t('Get a free key at aistudio.google.com → Get API key, then paste it here. Stored only on this device. On Google’s free tier, photos you send may be used by Google to improve its products.', 'קבלו מפתח חינמי ב-aistudio.google.com ← Get API key והדביקו כאן. נשמר רק במכשיר הזה. במסלול החינמי גוגל עשויה להשתמש בתמונות לשיפור המוצרים שלה.')}</div>
+        <div class="field"><label>${t('Gemini API key', 'מפתח Gemini API')}</label><div class="box"><input id="key-gemini" type="password" autocomplete="off" value="${esc(s.geminiKey)}"></div></div>
+        <div class="over">${t('Model', 'מודל')}</div>
+        ${chip('Gemini 3.6 Flash', t('Best free option (default)', 'האפשרות החינמית הטובה ביותר'), s.geminiModel === 'gemini-3.6-flash', 'gmodel', 'gemini-3.6-flash')}
+        ${chip('Gemini 3.5 Flash-Lite', t('Faster, a bit less accurate', 'מהיר יותר, קצת פחות מדויק'), s.geminiModel === 'gemini-3.5-flash-lite', 'gmodel', 'gemini-3.5-flash-lite')}
+        <button class="btn" data-a="saveKey" data-arg="gemini">${t('Save key', 'שמירת מפתח')}</button>`
+    : `<div class="muted small">${t('Paste your Anthropic API key (console.anthropic.com → API keys). Pay-as-you-go. Stored only on this device.', 'הדביקו מפתח Anthropic API (console.anthropic.com ← API keys). תשלום לפי שימוש. נשמר רק במכשיר הזה.')}</div>
+        <div class="field"><label>${t('Anthropic API key', 'מפתח Anthropic API')}</label><div class="box"><input id="key-claude" type="password" autocomplete="off" value="${esc(s.claudeKey)}"></div></div>
+        <div class="over">${t('Model', 'מודל')}</div>
+        ${chip('Claude Opus 5.5', t('Most accurate · a few cents per scan', 'הכי מדויק · כמה סנטים לסריקה'), s.claudeModel === 'claude-opus-5-5', 'cmodel', 'claude-opus-5-5')}
+        ${chip('Claude Haiku 5.5', t('Much cheaper · well under 1 cent per scan', 'הרבה יותר זול · פחות מסנט לסריקה'), s.claudeModel === 'claude-haiku-5-5', 'cmodel', 'claude-haiku-5-5')}
+        <button class="btn" data-a="saveKey" data-arg="claude">${t('Save key', 'שמירת מפתח')}</button>`}</div></div>
+
+    <div class="card">${title('🏷️', t('My products', 'המוצרים שלי'))}
+      <div class="muted small" style="margin-bottom:12px">${t('Barcodes are looked up in Open Food Facts (incl. Israeli 729… products). Products it doesn’t know can be added here once — then every scan recognizes them.', 'ברקודים נבדקים ב-Open Food Facts (כולל מוצרים ישראליים 729…). מוצר שלא מוכר שם אפשר להוסיף כאן פעם אחת — ומאז כל סריקה תזהה אותו.')}</div>
+      <button class="btn" data-a="scanProduct">${t('Add a product by barcode', 'הוספת מוצר לפי ברקוד')}</button>
+      ${[...D.products].sort((a, b) => a.name.localeCompare(b.name)).map((pr) => `<div class="row" style="margin-top:10px"><div class="grow"><div class="bold ellipsis">${esc(pr.name)}</div>
+        <div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')} · ${esc(pr.barcode)}</div></div><button class="iconbtn" data-a="delProduct" data-arg="${esc(pr.barcode)}">🗑️</button></div>`).join('')}</div>
+
+    <div class="card">${title('💾', t('Backup', 'גיבוי'))}
+      <div class="muted small" style="margin-bottom:12px">${t('Your data lives only on this device. Save a backup file now and then (e.g. to iCloud Drive) so you never lose it.', 'הנתונים נשמרים רק במכשיר הזה. שמרו קובץ גיבוי מדי פעם (למשל ב-iCloud Drive) כדי לא לאבד אותם.')}</div>
+      <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
+
+    <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
+    <div class="muted tiny center">Kalo web · v1</div>
+  </div>`;
+}
+
+// ============================ ONBOARDING ============================
+function renderOnboarding() {
+  const o = U.ob || (U.ob = { step: 0, name: '', sex: 'male', age: '', height: '', weight: '', goalWeight: '', activity: 1, goal: 'lose' });
+  const N = 6;
+  const prog = `<div class="prog">${Array.from({ length: N }, (_, i) => `<i class="${i <= o.step - 1 ? 'on' : ''}"></i>`).join('')}</div>`;
+  const head = (e, x, sub) => `<div style="font-size:44px">${e}</div><h1>${x}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}`;
+  let body = '', next = t('Next', 'הבא'), back = o.step > 0 || D.profile;
+  switch (o.step) {
+    case 0:
+      body = `<div class="hero">🍋</div><h1 class="center" style="font-size:38px">Kalo</h1>
+        <div class="muted center">${t('Your happy little calorie coach', 'מאמן הקלוריות השמח שלך')}</div>
+        <div class="row" style="justify-content:center">${pill('English', !he, 'lang', 'en')}${pill('עברית', he, 'lang', 'he')}</div>
+        <div class="card col">${[['📸', t('Snap a meal, AI counts the calories', 'צלמו ארוחה, ה-AI סופר קלוריות')], ['🏷️', t('Scan Israeli barcodes', 'סריקת ברקודים ישראליים')], ['⚖️', t('Track weight & progress photos', 'מעקב משקל ותמונות התקדמות')], ['🏋️', t('Log your workouts', 'תיעוד אימונים')]]
+          .map(([e, x]) => `<div class="feat"><div class="emoji">${e}</div><b>${x}</b></div>`).join('')}</div>`;
+      next = t("Let's go 🚀", 'יאללה 🚀'); back = !!D.profile; break;
+    case 1: body = head('👋', t("What's your name?", 'איך קוראים לך?')) + field('', 'ob.name', o.name, { type: 'text', ph: t('Name', 'שם') }); break;
+    case 2: body = head('🙂', t('A bit about you', 'קצת עליך'), t('Used to calculate your calories', 'משמש לחישוב הקלוריות'))
+      + `<div class="row">${chip(t('Male', 'זכר'), '', o.sex === 'male', 'obSex', 'male')}${chip(t('Female', 'נקבה'), '', o.sex === 'female', 'obSex', 'female')}</div>`
+      + field(t('Age', 'גיל'), 'ob.age', o.age, { type: 'int', unit: t('years', 'שנים') }); break;
+    case 3: body = head('📏', t('Height & weight', 'גובה ומשקל'))
+      + field(t('Height', 'גובה'), 'ob.height', o.height, { type: 'int', unit: t('cm', 'ס״מ') }) + field(t('Current weight', 'משקל נוכחי'), 'ob.weight', o.weight, { unit: t('kg', 'ק״ג') }); break;
+    case 4: body = head('🎯', t("What's your goal?", 'מה המטרה?'))
+      + `<div class="col">${chip(t('Lose weight', 'לרדת במשקל'), t('About −0.5 kg a week', 'בערך ‎−0.5 ק״ג בשבוע'), o.goal === 'lose', 'obGoal', 'lose')}${chip(t('Stay the same', 'לשמור על המשקל'), '', o.goal === 'maintain', 'obGoal', 'maintain')}${chip(t('Build muscle', 'לעלות במסה'), t('Small surplus', 'עודף קטן'), o.goal === 'gain', 'obGoal', 'gain')}</div>`
+      + field(t('Goal weight', 'משקל יעד'), 'ob.goalWeight', o.goalWeight, { unit: t('kg', 'ק״ג') }); break;
+    case 5: body = head('🏃', t('How active are you?', 'כמה את/ה פעיל/ה?'))
+      + `<div class="col">${actLabels().map(([a, b], i) => chip(a, b, o.activity === i, 'obAct', i)).join('')}</div>`; next = t('See my plan ✨', 'לתוכנית שלי ✨'); break;
+    case 6: {
+      const tg = targets(o.sex, num(o.weight), num(o.height), num(o.age), o.activity, o.goal);
+      const st = (e, l, v) => `<div class="stat"><div>${e}</div><div class="over">${l}</div><div class="v" style="font-size:22px">${v}</div></div>`;
+      body = head('🎉', t(`Your plan, ${o.name}`, `התוכנית שלך, ${o.name}`), t('You can change these any time in Settings.', 'אפשר לשנות בכל זמן בהגדרות.'))
+        + `<div class="sun center"><div class="over">${t('Daily calories', 'קלוריות ביום')}</div><div class="big">${grouped(tg.calorieGoal)}</div></div>
+        <div class="stats3">${st('🥩', t('Protein', 'חלבון'), tg.proteinG + 'g')}${st('🍞', t('Carbs', 'פחמ׳'), tg.carbsG + 'g')}${st('🥑', t('Fat', 'שומן'), tg.fatG + 'g')}</div>`;
+      next = t('Start tracking 💪', 'מתחילים לעקוב 💪'); break;
+    }
+  }
+  return `<div class="ob">${o.step > 0 ? prog : ''}<div class="body">${body}</div>
+    <div class="row">${back ? `<button class="btn ghost" style="width:auto;padding:16px 22px" data-a="obBack">←</button>` : ''}<button class="btn" data-a="obNext">${next}</button></div></div>`;
+}
+
+// ============================ images ============================
+function readFile(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); }
+async function compress(fileOrUrl, maxSide = 1280, q = 0.85) {
+  const src = typeof fileOrUrl === 'string' ? fileOrUrl : await readFile(fileOrUrl);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(t('Could not read image', 'לא ניתן לקרוא את התמונה'))); i.src = src; });
+  const sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', q);
+}
+let pickHandler = null;
+function pickImage(camera, fn) { pickHandler = fn; const el = $(camera ? '#pick-camera' : '#pick-gallery'); el.value = ''; el.click(); }
+['#pick-camera', '#pick-gallery'].forEach((s) => $(s).addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f && pickHandler) pickHandler(f); }));
+
+// ============================ AI ============================
+const SYSTEM = `You are a precise nutrition analyst inside a calorie-tracking app used in Israel.
+You receive one photo. Reply with ONLY a JSON object, no markdown, no extra text.
+Food names in English (you may add the Hebrew name in parentheses for Israeli products/dishes).
+Be realistic about portion sizes using plates, cutlery, hands and packaging for scale.
+Israeli foods (hummus, shakshuka, schnitzel, pita, sabich, burekas, Bamba, Bissli, cottage, labane, etc.) are common.`;
+const MEAL_PROMPT = `Estimate the nutrition of everything edible in this photo.
+Return JSON exactly in this shape:
+{"name": "short meal name", "items": ["item - est. grams - kcal", ...], "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "confidence": "low|medium|high", "notes": "one short sentence"}
+Values are for the whole portion shown. If there is no food in the photo, return {"error": "no food"}.`;
+const LABEL_PROMPT = `This is a product's nutrition label or packaging (often in Hebrew: אנרגיה = energy, חלבונים = protein, פחמימות = carbohydrates, שומנים = fat, ל-100 גרם = per 100 g).
+Read the values PER 100 g (or per 100 ml). Return JSON exactly in this shape:
+{"name": "product name", "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "serving_g": number or null, "confidence": "low|medium|high", "notes": "one short sentence"}
+If no label is readable, estimate from the visible product and set confidence to "low".`;
+const nameLang = () => (he ? ' Write the name, items and notes in Hebrew (numbers stay as digits).' : '');
+const aiName = () => (D.settings.provider === 'gemini' ? 'Gemini' : 'Claude');
+const aiKeyMissing = () => !(D.settings.provider === 'gemini' ? D.settings.geminiKey : D.settings.claudeKey);
+
+async function analyzeImage(dataUrl, label) {
+  const b64 = dataUrl.split(',')[1];
+  const prompt = (label ? LABEL_PROMPT : MEAL_PROMPT) + nameLang();
+  let text;
+  try {
+    text = D.settings.provider === 'gemini' ? await gemini(b64, prompt) : await claude(b64, prompt);
+  } catch (e) {
+    if (e instanceof TypeError) throw new Error(t('No internet connection — the AI scan needs internet.', 'אין חיבור לאינטרנט — סריקת AI צריכה אינטרנט.'));
+    throw e;
+  }
+  const s = text.indexOf('{'), e = text.lastIndexOf('}');
+  if (s < 0 || e <= s) throw new Error(t("Couldn't read the AI response. Try again.", 'לא הצלחנו לקרוא את תשובת ה-AI. נסו שוב.'));
+  const j = JSON.parse(text.slice(s, e + 1));
+  if (j.error) throw new Error(t('No food detected in that photo.', 'לא זוהה אוכל בתמונה.'));
+  return {
+    name: j.name || (label ? '' : t('Meal', 'ארוחה')), calories: num(j.calories), protein: num(j.protein_g), carbs: num(j.carbs_g), fat: num(j.fat_g),
+    per100g: label, grams: num(j.serving_g) > 0 ? num(j.serving_g) : 100, items: Array.isArray(j.items) ? j.items : [], confidence: j.confidence, notes: j.notes, source: label ? 'label' : 'ai',
+  };
+}
+async function gemini(b64, prompt) {
+  const key = D.settings.geminiKey;
+  const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: SYSTEM + '\n\n' + prompt }] }] });
+  const models = [...new Set([D.settings.geminiModel, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+  let last = '';
+  for (const m of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body });
+    const txt = await r.text();
+    if (r.status === 404) { last = `model ${m} not found`; continue; }
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`; try { msg = JSON.parse(txt).error.message || msg; } catch {}
+      if (/API key/i.test(msg)) throw new Error(t('Your Gemini API key was rejected. Check it in Settings.', 'מפתח ה-API של Gemini נדחה. בדקו אותו בהגדרות.'));
+      if (r.status === 429) throw new Error(t("Gemini's free limit is used up for now. Try again in a minute, or later today.", 'המכסה החינמית של Gemini נגמרה כרגע. נסו שוב בעוד דקה או מאוחר יותר היום.'));
+      throw new Error(t('Gemini error: ', 'שגיאת Gemini: ') + msg);
+    }
+    const parts = JSON.parse(txt).candidates?.[0]?.content?.parts;
+    if (!parts) throw new Error(t("Gemini didn't return an answer for this photo. Try another photo.", 'Gemini לא החזיר תשובה לתמונה הזו. נסו תמונה אחרת.'));
+    return parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
+  }
+  throw new Error(t(`No Gemini model was available (${last}). Pick another model in Settings.`, `אין מודל Gemini זמין (${last}). בחרו מודל אחר בהגדרות.`));
+}
+async function claude(b64, prompt) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': D.settings.claudeKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({
+      model: D.settings.claudeModel, max_tokens: 16000, output_config: { effort: 'medium' }, system: SYSTEM,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }],
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = j.error?.message || `HTTP ${r.status}`;
+    if (r.status === 401) throw new Error(t('Your Anthropic API key was rejected. Check it in Settings.', 'מפתח ה-API של Anthropic נדחה. בדקו אותו בהגדרות.'));
+    throw new Error('Claude: ' + msg);
+  }
+  if (j.stop_reason === 'refusal') throw new Error(t('The AI declined to analyze this photo. Try another photo or add it manually.', 'ה-AI סירב לנתח את התמונה. נסו תמונה אחרת או הוסיפו ידנית.'));
+  return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+}
+
+function startAiScan(camera, label, barcode = null, productOnly = false) {
+  if (aiKeyMissing()) return alertBox(t(`Add your ${aiName()} API key in Settings → AI food scanner to use photo scanning.`, `הוסיפו מפתח ${aiName()} API בהגדרות ← סורק אוכל AI כדי לסרוק תמונות.`));
+  pickImage(camera, async (file) => {
+    try {
+      busy(t('Getting the photo ready…', 'מכין את התמונה…'));
+      const big = await compress(file, 1280);
+      busy(label ? t('Reading the label… 🔎', 'קורא את התווית… 🔎') : t('Analyzing your meal… 🍽️', 'מנתח את הארוחה… 🍽️'), big);
+      const draft = await analyzeImage(big, label);
+      const preview = await compress(big, 480, 0.8);
+      U.review = { ...draft, preview: label ? null : preview, keepImage: !label, barcode, productOnly, saveProduct: !!barcode };
+      U.busy = null; render(); LIVE.review();
+    } catch (e) { U.busy = null; alertBox(e.message || t('Something went wrong', 'משהו השתבש')); }
+  });
+}
+
+// ============================ barcodes ============================
+async function lookupBarcode(code) {
+  const fields = 'product_name,product_name_he,product_name_en,brands,nutriments,serving_quantity,serving_size';
+  for (const host of ['il', 'world']) {
+    try {
+      const r = await fetch(`https://${host}.openfoodfacts.org/api/v2/product/${code}.json?fields=${fields}`);
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j.status !== 1 || !j.product) continue;
+      const p = j.product, n = p.nutriments || {};
+      let kcal = n['energy-kcal_100g'];
+      if (kcal == null && n.energy_100g != null) kcal = n.energy_100g / 4.184;
+      if (kcal == null) continue;
+      const name = [p.product_name_he, p.product_name, p.product_name_en].find((x) => x && x.trim()) || t(`Product ${code}`, `מוצר ${code}`);
+      const brand = (p.brands || '').split(',')[0].trim();
+      return {
+        name: brand && !name.includes(brand) ? `${name} · ${brand}` : name, calories: num(kcal), protein: num(n.proteins_100g), carbs: num(n.carbohydrates_100g), fat: num(n.fat_100g),
+        per100g: true, grams: num(p.serving_quantity) > 0 ? num(p.serving_quantity) : 100, notes: p.serving_size ? t(`Serving: ${p.serving_size}`, `מנה: ${p.serving_size}`) : null, source: 'barcode', barcode: code,
+      };
+    } catch {}
+  }
+  return null;
+}
+let scanStop = null;
+function renderScanner() {
+  return `<div class="full" style="z-index:60"><div class="inner">
+    <div class="topbar"><button class="back" data-a="closeScanner">←</button><h2 class="grow">${U.scanner.productOnly ? t('Scan a new product', 'סריקת מוצר חדש') : t('Scan barcode', 'סריקת ברקוד')}</h2></div>
+    <div class="video-wrap"><video id="scan-video" playsinline muted autoplay></video><div class="frame"></div></div>
+    <div id="scan-msg" class="muted small center">${t('Point the camera at the barcode', 'כוונו את המצלמה לברקוד')}</div>
+    <div class="over">${t('Or type the number', 'או הקלידו את המספר')}</div>
+    <div class="row">${field('', '', '', { id: 'scan-code', type: 'int', ph: '7290000000000' })}<button class="btn sm" data-a="typedBarcode">${t('Go', 'חיפוש')}</button></div>
+  </div></div>`;
+}
+function loadZXing() {
+  if (window.ZXing) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('lib')); document.head.appendChild(s);
+  });
+}
+async function openScanner(productOnly = false) {
+  U.scanner = { productOnly }; U.sheet = null; render();
+  const video = $('#scan-video'), msg = $('#scan-msg');
+  let done = false;
+  const onCode = (code) => { if (done) return; done = true; closeScanner(); handleBarcode(code, productOnly); };
+  try {
+    if ('BarcodeDetector' in window) {
+      const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+      video.srcObject = stream; await video.play();
+      let alive = true; scanStop = () => { alive = false; stream.getTracks().forEach((tr) => tr.stop()); };
+      const tick = async () => { if (!alive) return; try { const r = await det.detect(video); if (r[0]) return onCode(r[0].rawValue); } catch {} requestAnimationFrame(tick); };
+      tick();
+    } else {
+      await loadZXing();
+      const Z = window.ZXing;
+      const hints = new Map();
+      hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
+      hints.set(Z.DecodeHintType.TRY_HARDER, true);
+      const reader = new Z.BrowserMultiFormatReader(hints, 300);
+      scanStop = () => reader.reset();
+      await reader.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }, video, (res) => { if (res) onCode(res.getText()); });
+    }
+  } catch (e) {
+    if (msg) msg.innerHTML = `<span class="danger bold">${e.message === 'lib' ? t('Could not load the scanner (no internet?). Type the barcode number below.', 'לא ניתן לטעון את הסורק (אין אינטרנט?). הקלידו את מספר הברקוד למטה.')
+      : t('Camera not available — allow camera access for this site, or type the barcode number below.', 'המצלמה לא זמינה — אשרו גישה למצלמה, או הקלידו את מספר הברקוד למטה.')}</span>`;
+  }
+}
+function closeScanner() { try { scanStop?.(); } catch {} scanStop = null; U.scanner = null; render(); }
+async function handleBarcode(code, productOnly) {
+  code = String(code).replace(/\D/g, '');
+  if (!code) return;
+  const mine = D.products.find((p) => p.barcode === code);
+  if (mine && !productOnly) { U.review = { name: mine.name, calories: mine.calories, protein: mine.protein, carbs: mine.carbs, fat: mine.fat, per100g: true, grams: mine.servingG || 100, notes: t('From My products', 'מהמוצרים שלי'), source: 'custom', barcode: code }; render(); LIVE.review(); return; }
+  busy(t(`Looking up ${code}…`, `מחפש את ${code}…`));
+  const found = await lookupBarcode(code);
+  U.busy = null;
+  if (found && productOnly) return alertBox(t(`Already known: “${found.name}” is in the food database, so you don't need to add it.`, `כבר מוכר: “${found.name}” נמצא במאגר, אין צורך להוסיף.`));
+  if (found) { U.review = found; render(); LIVE.review(); return; }
+  dialog(t('New product 🆕', 'מוצר חדש 🆕'), `<p>${t(`Barcode ${code} isn't in the food database yet. Add it once and Kalo will recognize it every time you scan it. Photograph the nutrition label (ערכים תזונתיים) and AI fills it in, or type the values yourself.`, `ברקוד ${code} עוד לא במאגר. הוסיפו אותו פעם אחת ו-Kalo יזהה אותו בכל סריקה. צלמו את טבלת הערכים התזונתיים וה-AI ימלא, או הקלידו בעצמכם.`)}</p>`, [
+    { label: t('Enter manually', 'הזנה ידנית'), fn: () => { U.review = { name: '', calories: 0, protein: 0, carbs: 0, fat: 0, per100g: true, grams: 100, source: 'manual', barcode: code, productOnly, saveProduct: true }; } },
+    { label: t('Photograph label', 'צילום תווית'), cls: 'accent', fn: () => startAiScan(true, true, code, productOnly) },
+  ]);
+}
+
+// ============================ actions ============================
+Object.assign(ACT, {
+  noop() {},
+  tab(a) { U.tab = a; if (a === 'home') U.day = U.day || today(); },
+  day(a) { U.day = a; },
+  openAdd() { U.sheet = 'add'; },
+  closeSheet() { U.sheet = null; },
+  snapMeal() { U.sheet = null; startAiScan(true, false); },
+  galleryMeal() { U.sheet = null; startAiScan(false, false); },
+  labelPhoto() { U.sheet = null; startAiScan(true, true); },
+  manualFood() { U.sheet = null; U.review = { name: '', calories: 0, protein: 0, carbs: 0, fat: 0, per100g: false, source: 'manual' }; },
+  scanFood() { openScanner(false); return 'skip'; },
+  scanProduct() { openScanner(true); return 'skip'; },
+  closeScanner() { closeScanner(); return 'skip'; },
+  typedBarcode() { const c = $('#scan-code').value; if (!c.trim()) return 'skip'; const po = U.scanner.productOnly; closeScanner(); handleBarcode(c, po); return 'skip'; },
+  cancelReview() { U.review = null; },
+  async saveReview() {
+    const r = U.review;
+    if (!String(r.name || '').trim()) { toast(t('Add a name first ✏️', 'הוסיפו שם קודם ✏️')); return 'skip'; }
+    const g = r.per100g ? num(r.grams, 100) / 100 : 1;
+    if (r.barcode && (r.productOnly || r.saveProduct)) {
+      D.products = D.products.filter((p) => p.barcode !== r.barcode);
+      D.products.push({ barcode: r.barcode, name: r.name.trim(), calories: num(r.calories), protein: num(r.protein), carbs: num(r.carbs), fat: num(r.fat), servingG: num(r.grams, 100) });
+    }
+    if (r.productOnly) { U.review = null; U.tab = 'settings'; save(); toast(t('Product saved 🏷️', 'המוצר נשמר 🏷️')); return; }
+    let imageId = null;
+    if (r.keepImage && r.preview) { imageId = 'm' + uid(); await putImg(imageId, r.preview); }
+    D.foods.push({
+      id: uid(), date: U.day, time: Date.now(), name: r.name.trim() + (r.per100g ? ` (${fmt(num(r.grams, 100), 0)}${t('g', 'ג׳')})` : ''),
+      calories: Math.round(num(r.calories) * g), protein: num(r.protein) * g, carbs: num(r.carbs) * g, fat: num(r.fat) * g, imageId, source: r.source,
+    });
+    U.review = null; U.tab = 'home'; save(); toast(t('Logged! 🎉', 'תועד! 🎉'));
+  },
+  delFood(id) {
+    const f = D.foods.find((x) => x.id == id);
+    dialog(t(`Delete ${f.name}?`, `למחוק את ${f.name}?`), '', [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete', 'מחיקה'), cls: 'danger', fn: () => { delImg(f.imageId); D.foods = D.foods.filter((x) => x !== f); save(); } }]);
+    return 'skip';
+  },
+  editSteps(day) {
+    dialog(t('Steps 👟', 'צעדים 👟'), `<p class="muted small">${t('iPhone: open the Health app → Steps, and copy today’s number.', 'אייפון: פתחו את אפליקציית Health ← צעדים, והעתיקו את המספר של היום.')}</p>${field(t('Steps', 'צעדים'), '', D.steps[day] ?? '', { id: 'steps-in', type: 'int' })}`,
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Save', 'שמירה'), cls: 'accent', fn: () => { const v = $('#steps-in').value.trim(); if (v === '') delete D.steps[day]; else D.steps[day] = clamp(Math.round(num(v)), 0, 200000); save(); } }]);
+    setTimeout(() => $('#steps-in')?.focus(), 50); return 'skip';
+  },
+  // workouts
+  newWorkout() { U.editor = { isNew: true, id: uid(), name: '', date: today(), minutes: '', notes: '', exercises: [] }; },
+  editWorkout(id) { const w = D.workouts.find((x) => x.id == id); U.editor = { ...JSON.parse(JSON.stringify(w)), minutes: w.minutes ?? '', isNew: false }; },
+  repeatWorkout(id) {
+    const w = D.workouts.find((x) => x.id == id);
+    U.editor = { ...JSON.parse(JSON.stringify(w)), id: uid(), date: today(), isNew: true, minutes: w.minutes ?? '' };
+  },
+  closeEditor() { U.editor = null; },
+  quickName(q) { U.editor.name = q; },
+  edDate(d) { U.editor.date = d; },
+  pickExercise() { exercisePicker(); setTimeout(() => $('#ex-q')?.focus(), 50); return 'skip'; },
+  addExercise(n) { U.editor.exercises.push({ name: n, sets: [{ reps: '10', kg: '' }] }); U.dialog = null; },
+  rmExercise(i) { U.editor.exercises.splice(+i, 1); },
+  addSet(i) { const s = U.editor.exercises[+i].sets; const l = s[s.length - 1]; s.push({ reps: l?.reps ?? '10', kg: l?.kg ?? '' }); },
+  rmSet(a) { const [i, j] = a.split(':').map(Number); U.editor.exercises[i].sets.splice(j, 1); },
+  saveWorkout() {
+    const e = U.editor;
+    const exercises = e.exercises.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), sets: x.sets.map((s) => ({ reps: Math.round(num(s.reps)), kg: num(s.kg) })) }));
+    if (!e.name.trim()) { toast(t('Give the workout a name ✏️', 'תנו שם לאימון ✏️')); $('#ed-name')?.focus(); return 'skip'; }
+    if (!exercises.length) { toast(t('Add at least one exercise 💪', 'הוסיפו לפחות תרגיל אחד 💪')); return 'skip'; }
+    const w = { id: e.id, date: e.date, name: e.name.trim(), exercises, minutes: e.minutes ? Math.round(num(e.minutes)) : null, notes: e.notes || '' };
+    D.workouts = D.workouts.filter((x) => x.id !== w.id).concat(w);
+    U.editor = null; U.tab = 'workouts'; save(); toast(t('Workout saved 💪', 'האימון נשמר 💪'));
+  },
+  deleteWorkout() {
+    const id = U.editor.id;
+    dialog(t('Delete this workout?', 'למחוק את האימון?'), '', [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete', 'מחיקה'), cls: 'danger', fn: () => { D.workouts = D.workouts.filter((x) => x.id !== id); U.editor = null; save(); } }]);
+    return 'skip';
+  },
+  // progress
+  ptab(a) { U.progressTab = a; },
+  logWeight() {
+    dialog(t('Log weight ⚖️', 'תיעוד משקל ⚖️'), field(t('Weight', 'משקל'), '', fmt(currentWeight()), { id: 'w-in', unit: t('kg', 'ק״ג') }),
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Save', 'שמירה'), cls: 'accent', fn: () => { const v = num($('#w-in').value); if (v > 20 && v < 400) { addWeight(v); toast(t('Weight saved ⚖️', 'המשקל נשמר ⚖️')); } } }]);
+    setTimeout(() => $('#w-in')?.select(), 50); return 'skip';
+  },
+  delWeight(id) { D.weights = D.weights.filter((w) => w.id != id); save(); },
+  photoCamera() { addPhoto(true); return 'skip'; },
+  photoGallery() { addPhoto(false); return 'skip'; },
+  viewPhoto(id) { U.viewer = +id; },
+  closeViewer() { U.viewer = null; },
+  photoWeight(id) { askPhotoWeight(+id); return 'skip'; },
+  delPhoto(id) {
+    const p = D.photos.find((x) => x.id == id);
+    dialog(t('Delete this photo?', 'למחוק את התמונה?'), '', [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete', 'מחיקה'), cls: 'danger', fn: () => { delImg(p.imageId); D.photos = D.photos.filter((x) => x !== p); U.viewer = null; save(); } }]);
+    return 'skip';
+  },
+  // settings
+  theme(id) { D.settings.theme = id; save(); },
+  lang(l) { D.settings.lang = l; save(); },
+  provider(p) { D.settings.provider = p; save(); },
+  gmodel(m) { D.settings.geminiModel = m; save(); },
+  cmodel(m) { D.settings.claudeModel = m; save(); },
+  saveKey(which) {
+    if (which === 'gemini') D.settings.geminiKey = $('#key-gemini').value.trim(); else D.settings.claudeKey = $('#key-claude').value.trim();
+    save(); toast(t(`${which === 'gemini' ? 'Gemini' : 'Claude'} key saved ✅`, `מפתח ${which === 'gemini' ? 'Gemini' : 'Claude'} נשמר ✅`));
+  },
+  saveTargets() {
+    const p = D.profile, gi = (id, d) => Math.round(num($(id).value, d)) || d;
+    Object.assign(p, { calorieGoal: gi('#tg-kcal', p.calorieGoal), proteinG: gi('#tg-p', p.proteinG), carbsG: gi('#tg-c', p.carbsG), fatG: gi('#tg-f', p.fatG) });
+    D.settings.stepGoal = gi('#tg-steps', D.settings.stepGoal);
+    save(); toast(t('Targets saved ✅', 'היעדים נשמרו ✅'));
+  },
+  delProduct(code) {
+    const pr = D.products.find((p) => p.barcode === code);
+    dialog(t(`Remove ${pr.name}?`, `להסיר את ${pr.name}?`), `<p>${t(`It will no longer be recognized when you scan barcode ${code}. Food you already logged stays.`, `הוא כבר לא יזוהה בסריקת ברקוד ${code}. אוכל שכבר תיעדתם יישאר.`)}</p>`,
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Remove', 'הסרה'), cls: 'danger', fn: () => { D.products = D.products.filter((p) => p !== pr); save(); } }]);
+    return 'skip';
+  },
+  editProfile() {
+    const p = D.profile;
+    U.ob = { step: 1, name: p.name, sex: p.sex, age: String(p.age), height: String(p.heightCm), weight: fmt(currentWeight()), goalWeight: fmt(p.goalWeight), activity: p.activity, goal: p.goal };
+  },
+  async exportData() {
+    const images = {};
+    for (const k of await DB.keys()) if (String(k).startsWith('img:')) images[k] = await DB.get(k);
+    const blob = new Blob([JSON.stringify({ app: 'kalo', version: 1, data: D, images })], { type: 'application/json' });
+    const name = `kalo-backup-${today()}.json`;
+    const file = new File([blob], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return 'skip'; } catch (e) { if (e.name === 'AbortError') return 'skip'; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    return 'skip';
+  },
+  importData() { const el = $('#pick-backup'); el.value = ''; el.click(); return 'skip'; },
+  resetAll() {
+    dialog(t('Reset everything?', 'לאפס הכול?'), `<p>${t('This deletes your profile, food log, workouts, weights and progress photos from this device. It can’t be undone.', 'פעולה זו מוחקת את הפרופיל, יומן האוכל, האימונים, המשקלים ותמונות ההתקדמות מהמכשיר. אי אפשר לבטל.')}</p>`,
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete all', 'מחיקת הכול'), cls: 'danger', fn: async () => {
+        for (const k of await DB.keys()) await DB.del(k);
+        const keep = { lang: D.settings.lang, theme: D.settings.theme }; D = defaults(); Object.assign(D.settings, keep); imgCache.clear(); U.ob = null; U.tab = 'home'; await DB.set('state', D); render();
+      } }]);
+    return 'skip';
+  },
+  // onboarding
+  obSex(s) { U.ob.sex = s; },
+  obGoal(g) { U.ob.goal = g; },
+  obAct(i) { U.ob.activity = +i; },
+  obBack() { if (U.ob.step === 0 || (U.ob.step === 1 && D.profile)) { if (D.profile) U.ob = null; } else U.ob.step--; },
+  obNext() {
+    const o = U.ob;
+    const bad = (m) => { toast(m); return 'skip'; };
+    if (o.step === 1 && !o.name.trim()) return bad(t('What should we call you? 🙂', 'איך לקרוא לך? 🙂'));
+    if (o.step === 2 && !(num(o.age) >= 13 && num(o.age) <= 100)) return bad(t('Enter your age', 'הזינו גיל'));
+    if (o.step === 3 && !(num(o.height) >= 120 && num(o.height) <= 230)) return bad(t('Enter your height in cm', 'הזינו גובה בס״מ'));
+    if (o.step === 3 && !(num(o.weight) >= 30 && num(o.weight) <= 300)) return bad(t('Enter your weight in kg', 'הזינו משקל בק״ג'));
+    if (o.step === 3 && !o.goalWeight) o.goalWeight = o.weight;
+    if (o.step === 4 && !(num(o.goalWeight) >= 30 && num(o.goalWeight) <= 300)) return bad(t('Enter your goal weight', 'הזינו משקל יעד'));
+    if (o.step < 6) { o.step++; return; }
+    const kg = num(o.weight), first = !D.profile;
+    D.profile = { name: o.name.trim(), sex: o.sex, age: Math.round(num(o.age)), heightCm: Math.round(num(o.height)), startWeight: first ? kg : D.profile.startWeight, goalWeight: num(o.goalWeight), activity: o.activity, goal: o.goal,
+      ...targets(o.sex, kg, num(o.height), num(o.age), o.activity, o.goal) };
+    if (first) { D.startDate = today(); D.weights.push({ id: uid(), date: today(), kg }); }
+    else if (Math.abs(kg - currentWeight()) > 0.05) addWeight(kg);
+    U.ob = null; U.tab = 'home'; U.day = today(); save();
+  },
+});
+// dialog buttons
+ACT.dlg = (i) => { const a = U.dialog.actions[+i]; U.dialog = null; const r = a.fn(); if (r instanceof Promise) r.then(render); };
+ACT.dlgDismiss = () => { U.dialog = null; };
+
+function addWeight(kg, date = today()) {
+  D.weights = D.weights.filter((w) => w.date !== date);
+  D.weights.push({ id: uid(), date, kg }); save();
+}
+function addPhoto(camera) {
+  pickImage(camera, async (file) => {
+    try {
+      busy(t('Saving photo…', 'שומר תמונה…'));
+      const data = await compress(file, 1400, 0.85);
+      const imageId = 'p' + uid(), id = uid();
+      await putImg(imageId, data);
+      D.photos.push({ id, date: today(), imageId, weightKg: null }); save();
+      U.busy = null; U.progressTab = 'photos';
+      askPhotoWeight(id, true);
+    } catch (e) { U.busy = null; alertBox(e.message); }
+  });
+}
+function askPhotoWeight(id, fresh = false) {
+  const p = D.photos.find((x) => x.id === id);
+  dialog(t('Add your weight? ⚖️', 'להוסיף משקל? ⚖️'), `<p class="muted small">${t('Optional — it shows on the photo so you can compare later.', 'לא חובה — יוצג על התמונה כדי שתוכלו להשוות אחר כך.')}</p>
+    ${field(t('Weight', 'משקל'), '', fmt(p.weightKg || currentWeight()), { id: 'pw-in', unit: t('kg', 'ק״ג') })}
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="pw-also" ${fresh ? 'checked' : ''}> ${t("Also save as today's weight", 'לשמור גם כמשקל של היום')}</label>`,
+    [{ label: t('Skip', 'דילוג'), fn: () => {} }, { label: t('Save', 'שמירה'), cls: 'accent', fn: () => {
+      const v = num($('#pw-in').value); if (!(v > 20 && v < 400)) return;
+      p.weightKg = v; if ($('#pw-also').checked) addWeight(v, p.date); save(); toast(t('Saved ✅', 'נשמר ✅'));
+    } }]);
+}
+$('#pick-backup').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== 'kalo' || !j.data) throw new Error();
+    dialog(t('Restore this backup?', 'לשחזר את הגיבוי?'), `<p>${t('This replaces everything currently on this device.', 'זה יחליף את כל מה שנמצא כרגע במכשיר.')}</p>`, [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Restore', 'שחזור'), cls: 'accent', fn: async () => {
+      for (const k of await DB.keys()) await DB.del(k);
+      for (const [k, v] of Object.entries(j.images || {})) await DB.set(k, v);
+      imgCache.clear(); D = Object.assign(defaults(), j.data); D.settings = Object.assign(defaults().settings, j.data.settings || {});
+      await DB.set('state', D); U.tab = 'home'; U.day = today(); toast(t('Restored ✅', 'שוחזר ✅'));
+    } }]);
+  } catch { alertBox(t('That file is not a Kalo backup.', 'הקובץ הזה אינו גיבוי של Kalo.')); }
+});
+
+// ============================ events ============================
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  // clicks inside a sheet/dialog shouldn't trigger the scrim's close action
+  const stop = e.target.closest('[data-stop]');
+  if (stop && !stop.contains(el)) return;
+  if (stop && el.contains(stop)) return;
+  const fn = ACT[el.dataset.a]; if (!fn) return;
+  e.preventDefault();
+  const r = fn(el.dataset.arg, el);
+  if (r instanceof Promise) r.then((v) => { if (v !== 'skip') render(); });
+  else if (r !== 'skip') render();
+});
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset.bind) {
+    const path = el.dataset.bind.split('.');
+    let o = U; for (let i = 0; i < path.length - 1; i++) o = o[isNaN(path[i]) ? path[i] : +path[i]];
+    o[path[path.length - 1]] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  if (el.dataset.live && LIVE[el.dataset.live]) LIVE[el.dataset.live]();
+});
+document.addEventListener('change', (e) => { if (e.target.type === 'checkbox' && e.target.dataset.bind) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'scan-code') ACT.typedBarcode(); });
+
+// keep "today" honest: jump back to the real day when the app is reopened or the date changes
+let hiddenAt = 0, realToday = today();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const tdy = today();
+  if (tdy !== realToday || Date.now() - hiddenAt > 5 * 60000) { realToday = tdy; U.day = tdy; if (!U.review && !U.editor && !U.dialog) render(); }
+});
+setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = tdy; U.day = tdy; if (!U.review && !U.editor && !U.dialog) render(); } }, 30000);
+
+// ============================ boot ============================
+(async () => {
+  try {
+    await DB.open();
+    const saved = await DB.get('state');
+    if (saved) { D = Object.assign(defaults(), saved); D.settings = Object.assign(defaults().settings, saved.settings || {}); }
+    if (D.profile && !D.startDate) D.startDate = today();
+    navigator.storage?.persist?.();
+  } catch (e) {
+    console.error(e);
+  }
+  U.ob = D.profile ? null : undefined;
+  if (!D.profile) U.ob = null;
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
