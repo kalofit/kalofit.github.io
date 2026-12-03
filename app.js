@@ -284,7 +284,8 @@ function renderHome() {
     ${renderWeekly()}
     ${workouts.length ? `<div class="card tight tap" data-a="tab" data-arg="workouts"><div class="row"><div class="emoji" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">🏋️</div>
       <div class="grow"><div class="bold ellipsis">${esc(workouts.map((w) => w.name).join(' · '))}</div>
-      <div class="muted small">${t(`${workouts.reduce((a, w) => a + w.exercises.length, 0)} exercises · ${workouts.reduce((a, w) => a + setCount(w), 0)} sets — nice work! 🙌`, `${workouts.reduce((a, w) => a + w.exercises.length, 0)} תרגילים · ${workouts.reduce((a, w) => a + setCount(w), 0)} סטים — כל הכבוד! 🙌`)}</div></div></div></div>` : ''}
+      <div class="muted small">${workouts.some((w) => burned(w)) ? t(`${grouped(workouts.reduce((a, w) => a + cardioMin(w), 0))} min · 🔥 ${grouped(workouts.reduce((a, w) => a + burned(w), 0))} kcal burned — nice work! 🙌`, `${grouped(workouts.reduce((a, w) => a + cardioMin(w), 0))} דק׳ · 🔥 ${grouped(workouts.reduce((a, w) => a + burned(w), 0))} קק״ל נשרפו — כל הכבוד! 🙌`)
+        : t(`${workouts.reduce((a, w) => a + w.exercises.length, 0)} exercises · ${workouts.reduce((a, w) => a + setCount(w), 0)} sets — nice work! 🙌`, `${workouts.reduce((a, w) => a + w.exercises.length, 0)} תרגילים · ${workouts.reduce((a, w) => a + setCount(w), 0)} סטים — כל הכבוד! 🙌`)}</div></div></div></div>` : ''}
     <h2 style="margin-top:4px">${day === today() ? t("Today's food", 'האוכל של היום') : esc(dfmt(day, { weekday: 'long', day: 'numeric', month: 'short' }))}</h2>
     ${list.length ? list.map(foodRow).join('') : `<div class="card"><div class="row"><div class="emoji lg" style="background:color-mix(in srgb, var(--mint) 15%, transparent)">🥗</div>
       <div><div class="bold">${t('Nothing logged yet', 'עוד לא תועד כלום')}</div><div class="muted small">${t('Tap the + to snap a meal or scan a barcode.', 'לחצו על ה-+ כדי לצלם ארוחה או לסרוק ברקוד.')}</div></div></div></div>`}
@@ -306,9 +307,9 @@ function renderSteps(day) {
     ${ring(steps / goal, 76, 'var(--mint)', 'var(--line)', 9, '<span style="font-size:24px">👟</span>')}
     <div class="grow"><div class="over" style="color:var(--mint)">${t('Steps', 'צעדים')}</div>
       <div><span style="font-size:28px;font-weight:800">${grouped(steps)}</span><span class="muted small"> / ${grouped(goal)}</span></div>
-      <div class="muted tiny">${D.steps[day] == null ? (IS_IOS ? t('Get them from Apple Health 🍎, a screenshot 📸, or type them in', 'קבלו אותם מ-Apple Health 🍎, מצילום מסך 📸, או הקלידו') : t('Screenshot Samsung Health 📸 or type them in', 'צלמו מסך של Samsung Health 📸 או הקלידו')) : D.stepsHealth?.[day] === 'shot' ? t('📸 Read from a screenshot', '📸 נקרא מצילום מסך') : D.stepsHealth?.[day] ? t('🍎 From Apple Health', '🍎 מ-Apple Health') : t('✏️ Entered by you', '✏️ הוזן ידנית')}</div>
+      <div class="muted tiny">${D.steps[day] == null ? t('From Apple Health, Samsung / Android, or type them in', 'מ-Apple Health, מ-Samsung / אנדרואיד, או ידנית') : D.stepsHealth?.[day] === 'shot' ? t('📱 From a Samsung / Android screenshot', '📱 מצילום מסך של Samsung / אנדרואיד') : D.stepsHealth?.[day] ? t('🍎 From Apple Health', '🍎 מ-Apple Health') : t('✏️ Entered by you', '✏️ הוזן ידנית')}</div>
       ${steps >= goal ? `<div class="bold small" style="color:var(--mint)">${t('Goal smashed! 🎉', 'היעד הושג! 🎉')}</div>` : ''}</div></div>
-    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${IS_IOS && day === today() ? pill('🍎 ' + t('From Health', 'מ-Health'), true, 'healthSteps') : ''}${pill('📸 ' + t('Screenshot', 'צילום מסך'), !IS_IOS, 'shotSteps', day)}${pill('✏️ ' + t('Enter steps', 'הזנת צעדים'), false, 'editSteps', day)}</div></div>`;
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${day === today() ? pill('🍎 Apple', IS_IOS, 'healthSteps') : ''}${pill('📱 ' + t('Samsung / Android', 'Samsung / אנדרואיד'), !IS_IOS, 'shotSteps', day)}${pill('✏️ ' + t('Manual', 'ידני'), false, 'editSteps', day)}</div></div>`;
 }
 
 function renderWeekly() {
@@ -367,12 +368,29 @@ const EXERCISES = [['Bench press', 'לחיצת חזה'], ['Incline dumbbell pres
   ['Seated cable row', 'חתירה בפולי תחתון'], ['Biceps curl', 'כפיפת מרפקים'], ['Hammer curl', 'כפיפת פטישים'], ['Squat', 'סקוואט'], ['Deadlift', 'דדליפט'], ['Romanian deadlift', 'דדליפט רומני'],
   ['Leg press', 'לחיצת רגליים'], ['Lunges', 'מכרעים'], ['Leg curl', 'כפיפת ברכיים'], ['Leg extension', 'פשיטת ברכיים'], ['Hip thrust', 'היפ תראסט'], ['Calf raises', 'הרמות עקבים'],
   ['Plank', 'פלאנק'], ['Crunches', 'כפיפות בטן'], ['Running', 'ריצה'], ['Cycling', 'רכיבה על אופניים'], ['Rowing machine', 'מכונת חתירה'], ['Jump rope', 'קפיצה בחבל']];
-const quickNames = () => [t('Push day', 'יום דחיפה'), t('Pull day', 'יום משיכה'), t('Leg day', 'יום רגליים'), t('Upper body', 'פלג גוף עליון'), t('Lower body', 'פלג גוף תחתון'), t('Full body', 'כל הגוף'), t('Cardio', 'אירובי'), t('Running', 'ריצה')];
-const setCount = (w) => w.exercises.reduce((a, e) => a + e.sets.length, 0);
-const volume = (w) => w.exercises.reduce((a, e) => a + e.sets.reduce((b, s) => b + s.reps * s.kg, 0), 0);
+// cardio: [id, en, he, emoji, MET, distance unit]  — calories ≈ MET × kg × hours
+const CARDIO = [
+  ['walk', 'Walking', 'הליכה', '🚶', 3.5, 'km'], ['brisk', 'Brisk walk', 'הליכה מהירה', '🚶‍♀️', 4.5, 'km'], ['hike', 'Hiking', 'טיול רגלי', '🥾', 6, 'km'],
+  ['run', 'Running', 'ריצה', '🏃', 9.8, 'km'], ['treadmill', 'Treadmill', 'הליכון', '🏃‍♂️', 7, 'km'], ['swim', 'Swimming', 'שחייה', '🏊', 7, 'm'],
+  ['aqua', 'Aqua aerobics', 'התעמלות במים', '💦', 5, ''], ['cycle', 'Cycling', 'רכיבה על אופניים', '🚴', 7.5, 'km'], ['spin', 'Spinning', 'ספינינג', '🚲', 8.5, ''],
+  ['elliptical', 'Elliptical', 'אליפטיקל', '⚙️', 5, ''], ['rowing', 'Rowing machine', 'מכונת חתירה', '🚣', 7, 'm'], ['stairs', 'Stair climber', 'מדרגות', '🪜', 9, ''],
+  ['rope', 'Jump rope', 'קפיצה בחבל', '🪢', 11, ''], ['hiit', 'HIIT', 'HIIT', '⚡', 8, ''], ['dance', 'Dancing / Zumba', 'ריקוד / זומבה', '💃', 5.5, ''],
+  ['yoga', 'Yoga', 'יוגה', '🧘', 2.5, ''], ['pilates', 'Pilates', 'פילאטיס', '🤸', 3, ''], ['football', 'Football', 'כדורגל', '⚽', 7, ''],
+  ['basketball', 'Basketball', 'כדורסל', '🏀', 6.5, ''], ['tennis', 'Tennis / Padel', 'טניס / פאדל', '🎾', 7, ''],
+];
+const cardioOf = (ex) => CARDIO.find((c) => c[0] === ex.cardio);
+const cardioName = (c) => (he ? c[2] : c[1]);
+const distLabel = (u) => (u === 'm' ? t('meters', 'מטרים') : t('km', 'ק״מ'));
+const cardioKcal = (ex) => { const c = cardioOf(ex); return c ? Math.round(c[4] * (num(currentWeight()) || 70) * num(ex.minutes) / 60) : 0; };
+const burned = (w) => w.exercises.reduce((a, e) => a + (e.cardio ? num(e.kcal) || cardioKcal(e) : 0), 0);
+const cardioMin = (w) => w.exercises.reduce((a, e) => a + (e.cardio ? num(e.minutes) : 0), 0);
+const quickNames = () => [t('Walk', 'הליכה'), t('Swimming', 'שחייה'), t('Push day', 'יום דחיפה'), t('Pull day', 'יום משיכה'), t('Leg day', 'יום רגליים'), t('Upper body', 'פלג גוף עליון'), t('Lower body', 'פלג גוף תחתון'), t('Full body', 'כל הגוף'), t('Cardio', 'אירובי'), t('Running', 'ריצה')];
+const setCount = (w) => w.exercises.reduce((a, e) => a + (e.sets?.length || 0), 0);
+const volume = (w) => w.exercises.reduce((a, e) => a + (e.sets || []).reduce((b, s) => b + s.reps * s.kg, 0), 0);
 function wEmoji(n) {
   const s = n.toLowerCase();
   if (/leg|רגל|squat|lower|תחתון/.test(s)) return '🦵';
+  if (/walk|הליכ|hik|טיול/.test(s)) return '🚶';
   if (/run|ריצ|cardio|אירובי/.test(s)) return '🏃';
   if (/pull|משיכ|back|גב/.test(s)) return '🧗';
   if (/push|דחיפ|chest|חזה/.test(s)) return '💥';
@@ -385,23 +403,26 @@ function renderWorkouts() {
   const from = addDays(today(), -6);
   const week = D.workouts.filter((w) => w.date >= from);
   const sets = week.reduce((a, w) => a + setCount(w), 0), kg = week.reduce((a, w) => a + volume(w), 0);
+  const kcalW = week.reduce((a, w) => a + burned(w), 0), minW = week.reduce((a, w) => a + cardioMin(w), 0);
   const msg = week.length === 0 ? t('Time to move! Your first workout is waiting 💥', 'הגיע הזמן לזוז! האימון הראשון מחכה 💥')
     : week.length < 3 ? t('Nice! Keep the momentum going 🚀', 'יפה! ממשיכים עם המומנטום 🚀') : t("You're on fire this week! 🔥", 'את/ה בוער/ת השבוע! 🔥');
   const list = [...D.workouts].sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
   return `<div class="screen"><h1>${t('Workouts', 'אימונים')} 🏋️</h1>
     <div class="sun"><div class="over">${t('Last 7 days', '7 הימים האחרונים')}</div>
       <div class="row" style="align-items:baseline;gap:8px"><span class="big">${week.length}</span><span class="soft bold" style="font-size:20px">${t('workouts', 'אימונים')}</span></div>
-      <div class="row bold" style="gap:18px;margin:8px 0;font-size:18px"><span>🔁 ${sets} ${t('sets', 'סטים')}</span><span>🏋️ ${grouped(kg)} ${t('kg lifted', 'ק״ג הורמו')}</span></div>
+      <div class="row bold wrap" style="gap:6px 18px;margin:8px 0;font-size:18px">${sets || !minW ? `<span>🔁 ${sets} ${t('sets', 'סטים')}</span><span>🏋️ ${grouped(kg)} ${t('kg lifted', 'ק״ג הורמו')}</span>` : ''}
+        ${minW ? `<span>⏱️ ${grouped(minW)} ${t('cardio min', 'דק׳ אירובי')}</span><span>🔥 ${grouped(kcalW)} ${t('kcal burned', 'קק״ל נשרפו')}</span>` : ''}</div>
       <div class="bold">${msg}</div></div>
     <button class="btn" data-a="newWorkout">＋ ${t('New workout', 'אימון חדש')}</button>
     ${list.length ? list.map((w) => `<div class="card tap" data-a="editWorkout" data-arg="${w.id}">
       <div class="row"><div class="emoji">${wEmoji(w.name)}</div><div class="grow"><div class="bold ellipsis">${esc(w.name)}</div>
         <div class="muted tiny">${esc(w.date === today() ? t('Today', 'היום') : dfmt(w.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${w.minutes ? ` · ${w.minutes} ${t('min', 'דק׳')}` : ''}</div></div>
         <button class="pill" data-a="repeatWorkout" data-arg="${w.id}">🔁 ${t('Repeat', 'חזרה')}</button></div>
-      <div class="row wrap" style="gap:6px;margin-top:10px"><span class="spill">${w.exercises.length} ${t('exercises', 'תרגילים')}</span><span class="spill">${setCount(w)} ${t('sets', 'סטים')}</span>${volume(w) ? `<span class="spill">${grouped(volume(w))} ${t('kg', 'ק״ג')}</span>` : ''}</div>
+      <div class="row wrap" style="gap:6px;margin-top:10px"><span class="spill">${w.exercises.length} ${t('exercises', 'תרגילים')}</span>${setCount(w) ? `<span class="spill">${setCount(w)} ${t('sets', 'סטים')}</span>` : ''}${volume(w) ? `<span class="spill">${grouped(volume(w))} ${t('kg', 'ק״ג')}</span>` : ''}
+        ${w.exercises.filter((e) => e.cardio && num(e.dist)).map((e) => `<span class="spill">${cardioOf(e)?.[3] || ''} ${fmt(num(e.dist), 2)} ${distLabel(cardioOf(e)?.[5])}</span>`).join('')}${burned(w) ? `<span class="spill">🔥 ${grouped(burned(w))} ${t('kcal', 'קק״ל')}</span>` : ''}</div>
       ${w.exercises.length ? `<div class="muted small ellipsis" style="margin-top:8px">${esc(w.exercises.map((e) => e.name).join(' · '))}</div>` : ''}</div>`).join('')
     : `<div class="card"><div class="row"><div class="emoji lg" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">💪</div><div><div class="bold">${t('No workouts yet', 'עוד אין אימונים')}</div>
-      <div class="muted small">${t('Log what you trained — name it, add exercises, sets, reps and weight.', 'תעדו את האימון — שם, תרגילים, סטים, חזרות ומשקל.')}</div></div></div></div>`}
+      <div class="muted small">${t('Log weights (sets, reps, kg) or cardio like walking and swimming (time, distance, calories).', 'תעדו כוח (סטים, חזרות, ק״ג) או אירובי כמו הליכה ושחייה (זמן, מרחק, קלוריות).')}</div></div></div></div>`}
   </div>${''}`;
 }
 function renderEditor() {
@@ -416,7 +437,7 @@ function renderEditor() {
       ${e.date !== today() && e.date !== y ? pill(dfmt(e.date, { day: 'numeric', month: 'short' }), true, 'noop') : ''}<div class="grow"></div>
       <div style="width:130px">${field('', 'editor.minutes', e.minutes, { type: 'int', ph: t('Minutes', 'דקות') })}</div></div>
     <h2 style="margin-top:6px">${t('Exercises', 'תרגילים')}</h2>
-    ${e.exercises.map((ex, i) => `<div class="card tight">
+    ${e.exercises.map((ex, i) => ex.cardio ? cardioCard(ex, i) : `<div class="card tight">
       <div class="row"><span class="num">${i + 1}</span><div class="grow">${field('', `editor.exercises.${i}.name`, ex.name, { type: 'text', ph: t('Exercise', 'תרגיל') })}</div>
         <button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
       <div class="setrow muted tiny" style="margin-top:10px"><span class="center">${t('Set', 'סט')}</span><span class="center">${t('Reps', 'חזרות')}</span><span class="center">${t('Weight (kg)', 'משקל (ק״ג)')}</span><span></span></div>
@@ -431,13 +452,29 @@ function renderEditor() {
     <button class="btn" data-a="saveWorkout">${t('Save workout 💪', 'שמירת אימון 💪')}</button>
   </div></div>`;
 }
+function cardioCard(ex, i) {
+  const c = cardioOf(ex) || ['', ex.name, ex.name, '🏃', 5, ''];
+  const est = cardioKcal(ex);
+  return `<div class="card tight">
+    <div class="row"><span class="num">${i + 1}</span><div class="emoji" style="width:38px;height:38px;font-size:20px">${c[3]}</div><div class="grow bold">${esc(ex.name)}</div>
+      <button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
+    <div class="row" style="gap:8px;margin-top:8px">
+      ${field(t('Minutes', 'דקות'), `editor.exercises.${i}.minutes`, ex.minutes, { type: 'int' })}
+      ${c[5] ? field(distLabel(c[5]), `editor.exercises.${i}.dist`, ex.dist, {}) : ''}
+      ${field(t('kcal', 'קק״ל'), `editor.exercises.${i}.kcal`, ex.kcal, { type: 'int', ph: est ? '≈ ' + est : t('auto', 'אוטו׳') })}</div>
+    <div class="muted tiny" style="margin-top:6px">${t('Leave calories empty and Kalo estimates them from time and your weight.', 'השאירו קלוריות ריקות ו-Kalo יחשב לפי הזמן והמשקל שלכם.')}</div></div>`;
+}
 function exercisePicker() {
   const list = () => {
     const q = ($('#ex-q')?.value || '').trim();
-    const all = EXERCISES.map(([en, h]) => (he ? h : en));
-    const shown = all.filter((n) => !q || n.toLowerCase().includes(q.toLowerCase()));
-    return (q && !shown.some((n) => n.toLowerCase() === q.toLowerCase()) ? `<button class="accent bold" data-a="addExercise" data-arg="${esc(q)}">＋ ${t(`Add “${esc(q)}”`, `הוספת ״${esc(q)}״`)}</button>` : '')
-      + shown.map((n) => `<button data-a="addExercise" data-arg="${esc(n)}">${esc(n)}</button>`).join('');
+    const all = EXERCISES.map(([en, h]) => (he ? h : en)).filter((n) => !CARDIO.some((c) => cardioName(c) === n));
+    const hit = (n) => !q || n.toLowerCase().includes(q.toLowerCase());
+    const cardio = CARDIO.filter((c) => hit(c[1]) || hit(c[2]));
+    const shown = all.filter(hit);
+    const exact = [...shown, ...cardio.map(cardioName)].some((n) => n.toLowerCase() === q.toLowerCase());
+    return (q && !exact ? `<button class="accent bold" data-a="addExercise" data-arg="${esc(q)}">＋ ${t(`Add “${esc(q)}”`, `הוספת ״${esc(q)}״`)}</button>` : '')
+      + (cardio.length ? `<div class="over" style="padding:8px 4px 2px">${t('Cardio · time & distance', 'אירובי · זמן ומרחק')}</div>` + cardio.map((c) => `<button data-a="addCardio" data-arg="${c[0]}">${c[3]} ${esc(cardioName(c))}</button>`).join('') : '')
+      + (shown.length ? `<div class="over" style="padding:8px 4px 2px">${t('Strength · sets & reps', 'כוח · סטים וחזרות')}</div>` + shown.map((n) => `<button data-a="addExercise" data-arg="${esc(n)}">${esc(n)}</button>`).join('') : '');
   };
   LIVE.exq = () => { $('#ex-list').innerHTML = list(); };
   dialog(t('Add exercise', 'הוספת תרגיל'), `${field('', '', '', { type: 'text', id: 'ex-q', live: 'exq', ph: t('Search or type a name', 'חיפוש או שם חדש') })}
@@ -556,7 +593,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v7</div>
+    <div class="muted tiny center">Kalo web · v8</div>
   </div>`;
 }
 
@@ -909,19 +946,27 @@ Object.assign(ACT, {
     U.editor = { ...JSON.parse(JSON.stringify(w)), id: uid(), date: today(), isNew: true, minutes: w.minutes ?? '' };
   },
   closeEditor() { U.editor = null; },
-  quickName(q) { U.editor.name = q; },
   edDate(d) { U.editor.date = d; },
   pickExercise() { exercisePicker(); setTimeout(() => $('#ex-q')?.focus(), 50); return 'skip'; },
   addExercise(n) { U.editor.exercises.push({ name: n, sets: [{ reps: '10', kg: '' }] }); U.dialog = null; },
+  addCardio(id) { const c = CARDIO.find((x) => x[0] === id); U.editor.exercises.push({ name: cardioName(c), cardio: id, minutes: '', dist: '', kcal: '' }); U.dialog = null; },
+  quickName(q) {
+    U.editor.name = q;
+    const id = q === t('Walk', 'הליכה') ? 'walk' : q === t('Swimming', 'שחייה') ? 'swim' : q === t('Running', 'ריצה') ? 'run' : null;
+    if (id && !U.editor.exercises.length) ACT.addCardio(id);
+  },
   rmExercise(i) { U.editor.exercises.splice(+i, 1); },
   addSet(i) { const s = U.editor.exercises[+i].sets; const l = s[s.length - 1]; s.push({ reps: l?.reps ?? '10', kg: l?.kg ?? '' }); },
   rmSet(a) { const [i, j] = a.split(':').map(Number); U.editor.exercises[i].sets.splice(j, 1); },
   saveWorkout() {
     const e = U.editor;
-    const exercises = e.exercises.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), sets: x.sets.map((s) => ({ reps: Math.round(num(s.reps)), kg: num(s.kg) })) }));
+    const exercises = e.exercises.filter((x) => x.name.trim()).map((x) => (x.cardio
+      ? { name: x.name.trim(), cardio: x.cardio, minutes: Math.round(num(x.minutes)), dist: num(x.dist), kcal: Math.round(num(x.kcal)) || cardioKcal(x), sets: [] }
+      : { name: x.name.trim(), sets: x.sets.map((s) => ({ reps: Math.round(num(s.reps)), kg: num(s.kg) })) }));
     if (!e.name.trim()) { toast(t('Give the workout a name ✏️', 'תנו שם לאימון ✏️')); $('#ed-name')?.focus(); return 'skip'; }
     if (!exercises.length) { toast(t('Add at least one exercise 💪', 'הוסיפו לפחות תרגיל אחד 💪')); return 'skip'; }
-    const w = { id: e.id, date: e.date, name: e.name.trim(), exercises, minutes: e.minutes ? Math.round(num(e.minutes)) : null, notes: e.notes || '' };
+    const mins = e.minutes ? Math.round(num(e.minutes)) : cardioMin({ exercises }) || null;
+    const w = { id: e.id, date: e.date, name: e.name.trim(), exercises, minutes: mins, notes: e.notes || '' };
     D.workouts = D.workouts.filter((x) => x.id !== w.id).concat(w);
     U.editor = null; U.tab = 'workouts'; save(); toast(t('Workout saved 💪', 'האימון נשמר 💪'));
   },
@@ -1186,7 +1231,7 @@ let healthPending = 0;
 function setHealthSteps(n, day = today()) {
   const v = Math.round(n);
   if (!(v >= 0 && v <= 200000)) return false;
-  D.steps[day] = v; (D.stepsHealth ||= {})[day] = true; save();
+  D.steps[day] = v; (D.stepsHealth ||= {})[day] = true; D.settings.healthReady = true; save();
   toast(t(`🍎 ${grouped(v)} steps from Apple Health`, `🍎 ${grouped(v)} צעדים מ-Apple Health`));
   return true;
 }
@@ -1196,15 +1241,16 @@ function healthGuide() {
   dialog(t('Steps from Apple Health 🍎', 'צעדים מ-Apple Health 🍎'), `<div style="max-height:60vh;overflow-y:auto">
     <p class="muted small">${t('Websites can’t open Apple Health directly, so set up a small iPhone Shortcut once (about 1 minute):', 'אתרים לא יכולים לפתוח את Apple Health ישירות, לכן מגדירים פעם אחת קיצור קטן באייפון (בערך דקה):')}</p>
     <ol class="small" style="padding-inline-start:20px;line-height:1.45">
-      ${li('Open the <b>Shortcuts</b> app → tap <b>＋</b>.', 'פתחו את אפליקציית <b>קיצורים</b> ← לחצו <b>＋</b>.')}
-      ${li('Add <b>Find Health Samples</b>: Type <b>is Steps</b>, add filter <b>Start Date is Today</b>.', 'הוסיפו <b>חיפוש דגימות בריאות</b>: סוג <b>הוא צעדים</b>, והוסיפו מסנן <b>תאריך התחלה הוא היום</b>.')}
-      ${li('Add <b>Calculate Statistics</b> → <b>Sum</b>.', 'הוסיפו <b>חישוב סטטיסטיקה</b> ← <b>סכום</b>.')}
-      ${li('Add <b>Round Number</b>, then <b>Copy to Clipboard</b>.', 'הוסיפו <b>עיגול מספר</b>, ואז <b>העתקה ללוח</b>.')}
-      ${li(`Name it exactly <b>${HEALTH_SHORTCUT}</b> and allow Health access when asked.`, `קראו לו בדיוק <b>${HEALTH_SHORTCUT}</b> ואשרו גישה ל-Health כשתתבקשו.`)}
+      ${li('Open the <b>Shortcuts</b> app → tap <b>＋</b> (top corner).', 'פתחו את אפליקציית <b>קיצורים</b> ← לחצו <b>＋</b> (בפינה למעלה).')}
+      ${li('Tap the name at the top → <b>Rename</b> → type exactly <b>Kalo Steps</b> (English, with the space).', 'לחצו על השם למעלה ← <b>שינוי שם</b> ← כתבו בדיוק <b>Kalo Steps</b> (באנגלית, עם רווח).')}
+      ${li('Search actions for <b>Health Samples</b> → <b>Find Health Samples</b>. Set Type to <b>Steps</b>, add filter <b>Start Date is Today</b>.', 'בחיפוש הפעולות כתבו <b>דגימות</b> ← בחרו את פעולת <b>דגימות הבריאות</b>. סוג: <b>צעדים</b>, הוסיפו מסנן <b>תאריך התחלה — היום</b>.')}
+      ${li('Search <b>Statistics</b> → <b>Calculate Statistics</b> → <b>Sum</b>.', 'חפשו <b>סטטיסטיקה</b> ← בחרו <b>סכום</b>.')}
+      ${li('Search <b>Round</b> → <b>Round Number</b>. Then search <b>Clipboard</b> → <b>Copy to Clipboard</b>.', 'חפשו <b>עיגול</b> ← עיגול מספר. ואז חפשו <b>לוח</b> ← <b>העתקה ללוח</b>.')}
+      ${li('Tap ▶️ once inside Shortcuts and allow Health access.', 'לחצו ▶️ פעם אחת בתוך קיצורים ואשרו גישה ל-Health.')}
     </ol>
     <p class="muted small">${t('After that: tap <b>🍎 From Health</b>, the shortcut runs, come back to Kalo and tap <b>Paste</b>.', 'מעכשיו: לחצו <b>🍎 מ-Health</b>, הקיצור ירוץ, חזרו ל-Kalo ולחצו <b>הדבקה</b>.')}</p></div>`,
     [{ label: t('Cancel', 'ביטול'), fn: () => {} },
-     { label: t('Done, get steps ▶️', 'מוכן, קבלו צעדים ▶️'), cls: 'accent', fn: () => { D.settings.healthReady = true; save(); runHealthShortcut(); } }]);
+     { label: t('Done, get steps ▶️', 'מוכן, קבלו צעדים ▶️'), cls: 'accent', fn: () => runHealthShortcut() }]);
 }
 function runHealthShortcut() {
   healthPending = Date.now();
@@ -1215,7 +1261,8 @@ function pasteHealthDialog() {
     <button class="btn" data-a="pasteHealth">📋 ${t('Paste steps', 'הדבקת צעדים')}</button>
     <div class="row" style="justify-content:center;gap:14px;margin-top:10px">
       <button class="link muted small" data-a="healthAgain">▶️ ${t('Run shortcut again', 'הרצת הקיצור שוב')}</button>
-      <button class="link muted small" data-a="healthHelp">❓ ${t('Setup help', 'עזרה בהגדרה')}</button></div>`,
+      <button class="link muted small" data-a="healthHelp">❓ ${t('Setup help', 'עזרה בהגדרה')}</button></div>
+    <p class="muted tiny center" style="margin-top:8px">${t('Saw “couldn’t find the shortcut”? Tap Setup help and create it first.', 'הופיע ״לא ניתן היה למצוא את הקיצור״? לחצו עזרה בהגדרה וצרו אותו קודם.')}</p>`,
     [{ label: t('Cancel', 'ביטול'), fn: () => {} }]);
 }
 Object.assign(ACT, {
