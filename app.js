@@ -363,11 +363,17 @@ LIVE.review = () => {
 };
 
 // ============================ WORKOUTS ============================
-const EXERCISES = [['Bench press', 'לחיצת חזה'], ['Incline dumbbell press', 'לחיצת חזה בשיפוע'], ['Push-ups', 'שכיבות סמיכה'], ['Chest fly', 'פרפר'], ['Overhead press', 'לחיצת כתפיים'],
-  ['Lateral raises', 'הרחקת כתפיים'], ['Triceps pushdown', 'פשיטת מרפקים בפולי'], ['Dips', 'מקבילים'], ['Pull-ups', 'מתח'], ['Lat pulldown', 'פולי עליון'], ['Barbell row', 'חתירה עם מוט'],
-  ['Seated cable row', 'חתירה בפולי תחתון'], ['Biceps curl', 'כפיפת מרפקים'], ['Hammer curl', 'כפיפת פטישים'], ['Squat', 'סקוואט'], ['Deadlift', 'דדליפט'], ['Romanian deadlift', 'דדליפט רומני'],
-  ['Leg press', 'לחיצת רגליים'], ['Lunges', 'מכרעים'], ['Leg curl', 'כפיפת ברכיים'], ['Leg extension', 'פשיטת ברכיים'], ['Hip thrust', 'היפ תראסט'], ['Calf raises', 'הרמות עקבים'],
-  ['Plank', 'פלאנק'], ['Crunches', 'כפיפות בטן'], ['Running', 'ריצה'], ['Cycling', 'רכיבה על אופניים'], ['Rowing machine', 'מכונת חתירה'], ['Jump rope', 'קפיצה בחבל']];
+const EX_GROUPS = [
+  { en: 'Chest', he: 'חזה', emoji: '💥', items: [['Bench press', 'לחיצת חזה'], ['Dumbbell bench press', 'לחיצת חזה במשקולות'], ['Incline bench press', 'לחיצת חזה בשיפוע חיובי'], ['Incline dumbbell press', 'לחיצת חזה בשיפוע במשקולות'], ['Decline bench press', 'לחיצת חזה בשיפוע שלילי'], ['Chest press machine', 'מכונת לחיצת חזה'], ['Push-ups', 'שכיבות סמיכה'], ['Chest fly', 'פרפר'], ['Cable crossover', 'קרוס אובר בכבלים'], ['Pec deck', 'מכונת פרפר'], ['Dips (chest)', 'מקבילים לחזה']] },
+  { en: 'Back', he: 'גב', emoji: '🧗', items: [['Pull-ups', 'מתח'], ['Chin-ups', 'מתח באחיזה הפוכה'], ['Assisted pull-up', 'מתח בעזרה'], ['Lat pulldown', 'פולי עליון'], ['Close-grip pulldown', 'פולי עליון באחיזה צרה'], ['Barbell row', 'חתירה עם מוט'], ['Dumbbell row', 'חתירה במשקולת'], ['T-bar row', 'חתירת T'], ['Seated cable row', 'חתירה בפולי תחתון'], ['Machine row', 'מכונת חתירה לגב'], ['Straight-arm pulldown', 'פולי בידיים ישרות'], ['Deadlift', 'דדליפט'], ['Rack pull', 'דדליפט חלקי'], ['Back extension', 'פשיטת גב'], ['Shrugs', 'משיכת כתפיים'], ['Face pull', 'פייס פול']] },
+  { en: 'Shoulders', he: 'כתפיים', emoji: '🏔️', items: [['Overhead press', 'לחיצת כתפיים'], ['Dumbbell shoulder press', 'לחיצת כתפיים במשקולות'], ['Arnold press', 'לחיצת ארנולד'], ['Shoulder press machine', 'מכונת לחיצת כתפיים'], ['Lateral raises', 'הרחקת כתפיים'], ['Cable lateral raise', 'הרחקה בכבל'], ['Front raises', 'הרמה קדמית'], ['Rear delt fly', 'פרפר אחורי'], ['Upright row', 'חתירה לסנטר']] },
+  { en: 'Arms', he: 'ידיים', emoji: '💪', items: [['Biceps curl', 'כפיפת מרפקים'], ['Dumbbell curl', 'כפיפת מרפקים במשקולות'], ['Hammer curl', 'כפיפת פטישים'], ['Preacher curl', 'כפיפה בכיסא כומר'], ['Cable curl', 'כפיפה בכבל'], ['Concentration curl', 'כפיפה מרוכזת'], ['Triceps pushdown', 'פשיטת מרפקים בפולי'], ['Overhead triceps extension', 'פשיטת מרפקים מעל הראש'], ['Skull crushers', 'פשיטת מרפקים בשכיבה'], ['Close-grip bench press', 'לחיצת חזה באחיזה צרה'], ['Dips', 'מקבילים'], ['Bench dips', 'מקבילים על ספסל'], ['Triceps kickback', 'קיקבק'], ['Wrist curl', 'כפיפת שורש כף יד']] },
+  { en: 'Legs', he: 'רגליים', emoji: '🦵', items: [['Squat', 'סקוואט'], ['Front squat', 'סקוואט קדמי'], ['Goblet squat', 'סקוואט גביע'], ['Hack squat', 'האק סקוואט'], ['Smith machine squat', 'סקוואט בסמית׳'], ['Leg press', 'לחיצת רגליים'], ['Lunges', 'מכרעים'], ['Walking lunges', 'מכרעים בהליכה'], ['Bulgarian split squat', 'סקוואט בולגרי'], ['Step-ups', 'עליות על ספסל'], ['Romanian deadlift', 'דדליפט רומני'], ['Sumo deadlift', 'דדליפט סומו'], ['Leg curl', 'כפיפת ברכיים'], ['Leg extension', 'פשיטת ברכיים'], ['Calf raises', 'הרמות עקבים'], ['Seated calf raise', 'הרמות עקבים בישיבה'], ['Adductor machine', 'מכונת מקרבים'], ['Abductor machine', 'מכונת מרחיקים']] },
+  { en: 'Glutes', he: 'ישבן', emoji: '🍑', items: [['Hip thrust', 'היפ תראסט'], ['Glute bridge', 'גשר ישבן'], ['Cable kickback', 'בעיטה לאחור בכבל'], ['Good morning', 'גוד מורנינג'], ['Kettlebell swing', 'סווינג בקטלבל']] },
+  { en: 'Core', he: 'בטן וליבה', emoji: '🔥', items: [['Plank', 'פלאנק'], ['Side plank', 'פלאנק צידי'], ['Crunches', 'כפיפות בטן'], ['Sit-ups', 'כפיפות בטן מלאות'], ['Hanging leg raise', 'הרמת רגליים בתלייה'], ['Lying leg raise', 'הרמת רגליים בשכיבה'], ['Russian twist', 'פיתול רוסי'], ['Cable crunch', 'כפיפות בטן בכבל'], ['Ab wheel', 'גלגלת בטן'], ['Mountain climbers', 'מטפסי הרים'], ['Bicycle crunch', 'אופניים לבטן'], ['Dead bug', 'דד באג']] },
+  { en: 'Full body', he: 'כל הגוף', emoji: '⚡', items: [['Burpees', 'ברפיז'], ['Clean and press', 'הנפה ולחיצה'], ['Thrusters', 'תראסטרים'], ['Farmer’s walk', 'הליכת חקלאי'], ['Battle ropes', 'חבלי קרב'], ['Box jumps', 'קפיצות לקופסה'], ['Sled push', 'דחיפת מזחלת'], ['TRX row', 'חתירה ב-TRX']] },
+];
+const EXERCISES = EX_GROUPS.flatMap((g) => g.items);
 // cardio: [id, en, he, emoji, MET, distance unit]  — calories ≈ MET × kg × hours
 const CARDIO = [
   ['walk', 'Walking', 'הליכה', '🚶', 3.5, 'km'], ['brisk', 'Brisk walk', 'הליכה מהירה', '🚶‍♀️', 4.5, 'km'], ['hike', 'Hiking', 'טיול רגלי', '🥾', 6, 'km'],
@@ -467,14 +473,15 @@ function cardioCard(ex, i) {
 function exercisePicker() {
   const list = () => {
     const q = ($('#ex-q')?.value || '').trim();
-    const all = EXERCISES.map(([en, h]) => (he ? h : en)).filter((n) => !CARDIO.some((c) => cardioName(c) === n));
     const hit = (n) => !q || n.toLowerCase().includes(q.toLowerCase());
     const cardio = CARDIO.filter((c) => hit(c[1]) || hit(c[2]));
-    const shown = all.filter(hit);
-    const exact = [...shown, ...cardio.map(cardioName)].some((n) => n.toLowerCase() === q.toLowerCase());
+    // search matches English or Hebrew names, and the muscle group's name
+    const groups = EX_GROUPS.map((g) => ({ g, items: g.items.filter(([en, h]) => hit(en) || hit(h) || hit(g.en) || hit(g.he)).map(([en, h]) => (he ? h : en)) })).filter((x) => x.items.length);
+    const head = (txt) => `<div class="over" style="padding:10px 4px 2px">${txt}</div>`;
+    const exact = [...EXERCISES.flat(), ...CARDIO.flatMap((c) => [c[1], c[2]])].some((n) => n.toLowerCase() === q.toLowerCase());
     return (q && !exact ? `<button class="accent bold" data-a="addExercise" data-arg="${esc(q)}">＋ ${t(`Add “${esc(q)}”`, `הוספת ״${esc(q)}״`)}</button>` : '')
-      + (cardio.length ? `<div class="over" style="padding:8px 4px 2px">${t('Cardio · time & distance', 'אירובי · זמן ומרחק')}</div>` + cardio.map((c) => `<button data-a="addCardio" data-arg="${c[0]}">${c[3]} ${esc(cardioName(c))}</button>`).join('') : '')
-      + (shown.length ? `<div class="over" style="padding:8px 4px 2px">${t('Strength · sets & reps', 'כוח · סטים וחזרות')}</div>` + shown.map((n) => `<button data-a="addExercise" data-arg="${esc(n)}">${esc(n)}</button>`).join('') : '');
+      + groups.map(({ g, items }) => head(`${g.emoji} ${esc(he ? g.he : g.en)}`) + items.map((n) => `<button data-a="addExercise" data-arg="${esc(n)}">${esc(n)}</button>`).join('')).join('')
+      + (cardio.length ? head(t('🏃 Cardio · time & distance', '🏃 אירובי · זמן ומרחק')) + cardio.map((c) => `<button data-a="addCardio" data-arg="${c[0]}">${c[3]} ${esc(cardioName(c))}</button>`).join('') : '');
   };
   LIVE.exq = () => { $('#ex-list').innerHTML = list(); };
   dialog(t('Add exercise', 'הוספת תרגיל'), `${field('', '', '', { type: 'text', id: 'ex-q', live: 'exq', ph: t('Search or type a name', 'חיפוש או שם חדש') })}
@@ -593,7 +600,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v9</div>
+    <div class="muted tiny center">Kalo web · v10</div>
   </div>`;
 }
 
