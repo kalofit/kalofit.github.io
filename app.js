@@ -306,9 +306,9 @@ function renderSteps(day) {
     ${ring(steps / goal, 76, 'var(--mint)', 'var(--line)', 9, '<span style="font-size:24px">👟</span>')}
     <div class="grow"><div class="over" style="color:var(--mint)">${t('Steps', 'צעדים')}</div>
       <div><span style="font-size:28px;font-weight:800">${grouped(steps)}</span><span class="muted small"> / ${grouped(goal)}</span></div>
-      <div class="muted tiny">${D.steps[day] == null ? t('Get them from Apple Health 🍎 or type them in', 'קבלו אותם מ-Apple Health 🍎 או הקלידו') : D.stepsHealth?.[day] ? t('🍎 From Apple Health', '🍎 מ-Apple Health') : t('✏️ Entered by you', '✏️ הוזן ידנית')}</div>
+      <div class="muted tiny">${D.steps[day] == null ? (IS_IOS ? t('Get them from Apple Health 🍎, a screenshot 📸, or type them in', 'קבלו אותם מ-Apple Health 🍎, מצילום מסך 📸, או הקלידו') : t('Screenshot Samsung Health 📸 or type them in', 'צלמו מסך של Samsung Health 📸 או הקלידו')) : D.stepsHealth?.[day] === 'shot' ? t('📸 Read from a screenshot', '📸 נקרא מצילום מסך') : D.stepsHealth?.[day] ? t('🍎 From Apple Health', '🍎 מ-Apple Health') : t('✏️ Entered by you', '✏️ הוזן ידנית')}</div>
       ${steps >= goal ? `<div class="bold small" style="color:var(--mint)">${t('Goal smashed! 🎉', 'היעד הושג! 🎉')}</div>` : ''}</div></div>
-    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${day === today() ? pill('🍎 ' + t('From Health', 'מ-Health'), true, 'healthSteps') : ''}${pill('✏️ ' + t('Enter steps', 'הזנת צעדים'), day !== today(), 'editSteps', day)}</div></div>`;
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">${IS_IOS && day === today() ? pill('🍎 ' + t('From Health', 'מ-Health'), true, 'healthSteps') : ''}${pill('📸 ' + t('Screenshot', 'צילום מסך'), !IS_IOS, 'shotSteps', day)}${pill('✏️ ' + t('Enter steps', 'הזנת צעדים'), false, 'editSteps', day)}</div></div>`;
 }
 
 function renderWeekly() {
@@ -556,7 +556,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v6</div>
+    <div class="muted tiny center">Kalo web · v7</div>
   </div>`;
 }
 
@@ -656,9 +656,9 @@ async function analyzeImage(dataUrl, label) {
     per100g: label, grams: num(j.serving_g) > 0 ? num(j.serving_g) : 100, items: Array.isArray(j.items) ? j.items : [], confidence: j.confidence, notes: j.notes, source: label ? 'label' : 'ai',
   };
 }
-async function gemini(b64, prompt) {
+async function gemini(b64, prompt, sys = SYSTEM) {
   const key = D.settings.geminiKey;
-  const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: SYSTEM + '\n\n' + prompt }] }] });
+  const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: sys + '\n\n' + prompt }] }] });
   const models = [...new Set([D.settings.geminiModel, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
   let last = '';
   for (const m of models) {
@@ -677,12 +677,12 @@ async function gemini(b64, prompt) {
   }
   throw new Error(t(`No Gemini model was available (${last}). Pick another model in Settings.`, `אין מודל Gemini זמין (${last}). בחרו מודל אחר בהגדרות.`));
 }
-async function claude(b64, prompt) {
+async function claude(b64, prompt, sys = SYSTEM) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': D.settings.claudeKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({
-      model: D.settings.claudeModel, max_tokens: 16000, output_config: { effort: 'medium' }, system: SYSTEM,
+      model: D.settings.claudeModel, max_tokens: 16000, output_config: { effort: 'medium' }, system: sys,
       messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }],
     }),
   });
@@ -1151,6 +1151,37 @@ Object.assign(ACT, {
 // A web page can't read Apple Health, so a tiny iPhone Shortcut ("Kalo Steps") reads today's steps and
 // copies the number; Kalo then pastes it. Opening kalofit.github.io/?steps=1234 also works.
 const HEALTH_SHORTCUT = 'Kalo Steps';
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// ---- any phone: a screenshot of Samsung Health / Google Fit / Fitbit / Apple Health → the AI reads the steps ----
+const STEPS_SYSTEM = 'You read numbers from screenshots of health and fitness apps. Reply with ONLY a JSON object, no markdown.';
+const STEPS_PROMPT = `This is a screenshot of a fitness app such as Samsung Health, Google Fit, Fitbit, Garmin, Huawei Health or Apple Health (it may be in Hebrew: צעדים = steps).
+Find the step count for the day shown (the main daily total, not a goal, distance or calories).
+Return JSON exactly: {"steps": number or null, "date": "YYYY-MM-DD" or null, "app": "app name or null"}`;
+function shotSteps(day) {
+  if (aiKeyMissing()) return alertBox(t(`Add your ${aiName()} API key in Settings → AI food scanner to read screenshots.`, `הוסיפו מפתח ${aiName()} API בהגדרות ← סורק אוכל AI כדי לקרוא צילומי מסך.`));
+  pickImage(false, async (file) => {
+    try {
+      busy(t('Getting the screenshot ready…', 'מכין את צילום המסך…'));
+      const big = await compress(file, 1600, 0.9);
+      busy(t('Counting your steps… 👟', 'סופר את הצעדים… 👟'), big);
+      const b64 = big.split(',')[1];
+      let text;
+      try { text = D.settings.provider === 'gemini' ? await gemini(b64, STEPS_PROMPT, STEPS_SYSTEM) : await claude(b64, STEPS_PROMPT, STEPS_SYSTEM); }
+      catch (e) { if (e instanceof TypeError) throw new Error(t('No internet connection.', 'אין חיבור לאינטרנט.')); throw e; }
+      U.busy = null;
+      const a = text.indexOf('{'), b = text.lastIndexOf('}');
+      const j = a >= 0 && b > a ? JSON.parse(text.slice(a, b + 1)) : {};
+      const n = Math.round(num(j.steps));
+      if (!(n > 0)) { render(); return alertBox(t('No step count found in that picture. Open the steps screen in Samsung Health and take the screenshot there.', 'לא נמצא מספר צעדים בתמונה. פתחו את מסך הצעדים ב-Samsung Health וצלמו שם את המסך.')); }
+      const other = j.date && /^\d{4}-\d{2}-\d{2}$/.test(j.date) && j.date !== day;
+      dialog(t('Steps found 👟', 'נמצאו צעדים 👟'), `<p class="muted small">${esc(j.app ? t(`Read from ${j.app}.`, `נקרא מ-${j.app}.`) : '')} ${t(`Saving for ${dfmt(day, { weekday: 'long', day: 'numeric', month: 'short' })} — fix the number if needed.`, `נשמר ל${dfmt(day, { weekday: 'long', day: 'numeric', month: 'short' })} — אפשר לתקן את המספר.`)}</p>
+        ${other ? `<p class="small" style="color:var(--coral)">${t(`⚠️ The screenshot looks like it's from ${esc(j.date)}.`, `⚠️ נראה שצילום המסך הוא מ-${esc(j.date)}.`)}</p>` : ''}
+        ${field(t('Steps', 'צעדים'), '', n, { id: 'shot-in', type: 'int' })}`,
+        [{ label: t('Cancel', 'ביטול'), fn: () => {} },
+         { label: t('Save ✅', 'שמירה ✅'), cls: 'accent', fn: () => { const v = Math.round(num($('#shot-in').value)); if (v >= 0 && v <= 200000) { D.steps[day] = v; (D.stepsHealth ||= {})[day] = 'shot'; save(); toast(t(`👟 ${grouped(v)} steps saved`, `👟 ${grouped(v)} צעדים נשמרו`)); } } }]);
+    } catch (e) { U.busy = null; alertBox(e.message || t('Something went wrong', 'משהו השתבש')); }
+  });
+}
 let healthPending = 0;
 function setHealthSteps(n, day = today()) {
   const v = Math.round(n);
@@ -1190,6 +1221,7 @@ function pasteHealthDialog() {
 Object.assign(ACT, {
   healthSteps() { if (!D.settings.healthReady) healthGuide(); else runHealthShortcut(); return 'skip'; },
   healthHelp() { healthGuide(); return 'skip'; },
+  shotSteps(day) { shotSteps(day); return 'skip'; },
   healthAgain() { U.dialog = null; render(); runHealthShortcut(); return 'skip'; },
   async pasteHealth() {
     let txt = '';

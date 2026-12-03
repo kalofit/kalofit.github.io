@@ -1,6 +1,6 @@
 // Kalo service worker: makes the app open instantly and work offline (AI and barcode lookups still need internet).
-const VERSION = 'kalo-v6';
-const SHELL = ['./', 'index.html', 'app.css?v=6', 'foods.js?v=6', 'app.js?v=6', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const VERSION = 'kalo-v7';
+const SHELL = ['./', 'index.html', 'app.css?v=7', 'foods.js?v=7', 'app.js?v=7', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
