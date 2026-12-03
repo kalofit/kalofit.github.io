@@ -100,9 +100,10 @@ const actLabels = () => [
   [t('Athlete', 'ספורטאי'), t('Hard training, physical job', 'אימונים קשים, עבודה פיזית')],
 ];
 const bmr = (sex, kg, cm, age) => 10 * kg + 6.25 * cm - 5 * age + (sex === 'male' ? 5 : -161);
-function targets(sex, kg, cm, age, act, goal) {
+const dailyDelta = (rate) => (rate * 7700) / 7; // kcal/day for losing or gaining `rate` kg a week
+function targets(sex, kg, cm, age, act, goal, rate = 0.5) {
   const tdee = bmr(sex, kg, cm, age) * ACT_MULT[clamp(act, 0, 4)];
-  const kcal = Math.max(goal === 'lose' ? tdee - 500 : goal === 'gain' ? tdee + 300 : tdee, sex === 'male' ? 1500 : 1200);
+  const kcal = Math.max(goal === 'lose' ? tdee - dailyDelta(rate) : goal === 'gain' ? tdee + dailyDelta(rate) : tdee, sex === 'male' ? 1500 : 1200);
   const protein = kg * (goal === 'lose' ? 2 : 1.8);
   const fat = (kcal * 0.27) / 9;
   const carbs = Math.max(0, (kcal - protein * 4 - fat * 9) / 4);
@@ -190,7 +191,8 @@ function render() {
   const key = U.tab;
   const sc = window.scrollY;
   let html = '';
-  if (U.review) html = renderReview();
+  if (U.common) html = renderCommon();
+  else if (U.review) html = renderReview();
   else if (U.editor) html = renderEditor();
   else {
     html = { home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings }[U.tab]() + renderNav();
@@ -198,8 +200,9 @@ function render() {
   app.innerHTML = html;
   $('#ov').innerHTML = renderOverlays();
   hydrateImages();
-  if (lastScroll.key === key + !!U.review + !!U.editor) window.scrollTo(0, sc); else window.scrollTo(0, 0);
-  lastScroll.key = key + !!U.review + !!U.editor;
+  const sk = key + !!U.review + !!U.editor + !!U.common;
+  if (lastScroll.key === sk) window.scrollTo(0, sc); else window.scrollTo(0, 0);
+  lastScroll.key = sk;
 }
 
 function renderNav() {
@@ -221,7 +224,8 @@ function renderOverlays() {
         ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israeli products', 'מוצרים ישראליים'), 'scanFood')}
         ${tile('🖼️', t('From gallery', 'מהגלריה'), t('Analyze a photo', 'ניתוח תמונה'), 'galleryMeal')}
         ${tile('✍️', t('Manual', 'ידני'), t('Type it in', 'הקלדה'), 'manualFood')}
-        ${tile('🧾', t('Nutrition label', 'תווית תזונה'), t('Photograph the label on any package', 'צלמו את התווית על כל אריזה'), 'labelPhoto', false, true)}
+        ${tile('🥚', t('Common foods', 'מאכלים נפוצים'), t('Chicken, eggs, veggies…', 'עוף, ביצים, ירקות…'), 'openCommon')}
+        ${tile('🧾', t('Nutrition label', 'תווית תזונה'), t('Photo of a label', 'צילום תווית'), 'labelPhoto')}
       </div></div></div>`;
   }
   if (U.scanner) h += renderScanner();
@@ -552,13 +556,13 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v1</div>
+    <div class="muted tiny center">Kalo web · v2</div>
   </div>`;
 }
 
 // ============================ ONBOARDING ============================
 function renderOnboarding() {
-  const o = U.ob || (U.ob = { step: 0, name: '', sex: 'male', age: '', height: '', weight: '', goalWeight: '', activity: 1, goal: 'lose' });
+  const o = U.ob || (U.ob = { step: 0, name: '', sex: 'male', age: '', height: '', weight: '', goalWeight: '', activity: 1, goal: 'lose', rate: '0.5' });
   const N = 6;
   const prog = `<div class="prog">${Array.from({ length: N }, (_, i) => `<i class="${i <= o.step - 1 ? 'on' : ''}"></i>`).join('')}</div>`;
   const head = (e, x, sub) => `<div style="font-size:44px">${e}</div><h1>${x}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}`;
@@ -578,16 +582,22 @@ function renderOnboarding() {
     case 3: body = head('📏', t('Height & weight', 'גובה ומשקל'))
       + field(t('Height', 'גובה'), 'ob.height', o.height, { type: 'int', unit: t('cm', 'ס״מ') }) + field(t('Current weight', 'משקל נוכחי'), 'ob.weight', o.weight, { unit: t('kg', 'ק״ג') }); break;
     case 4: body = head('🎯', t("What's your goal?", 'מה המטרה?'))
-      + `<div class="col">${chip(t('Lose weight', 'לרדת במשקל'), t('About −0.5 kg a week', 'בערך ‎−0.5 ק״ג בשבוע'), o.goal === 'lose', 'obGoal', 'lose')}${chip(t('Stay the same', 'לשמור על המשקל'), '', o.goal === 'maintain', 'obGoal', 'maintain')}${chip(t('Build muscle', 'לעלות במסה'), t('Small surplus', 'עודף קטן'), o.goal === 'gain', 'obGoal', 'gain')}</div>`
+      + `<div class="col">${chip(t('Lose weight', 'לרדת במשקל'), t('You choose the pace', 'אתם בוחרים את הקצב'), o.goal === 'lose', 'obGoal', 'lose')}${chip(t('Stay the same', 'לשמור על המשקל'), '', o.goal === 'maintain', 'obGoal', 'maintain')}${chip(t('Build muscle', 'לעלות במסה'), t('Lean surplus — you choose the pace', 'עודף מתון — אתם בוחרים את הקצב'), o.goal === 'gain', 'obGoal', 'gain')}</div>`
+      + (o.goal === 'maintain' ? '' : `<div class="over">${t('How fast? (kg per week)', 'באיזה קצב? (ק״ג בשבוע)')}</div>
+        <div class="pills">${['0.25', '0.3', '0.5', '0.75', '1'].map((r) => pill(r, num(o.rate) === num(r), 'obRate', r)).join('')}</div>
+        ${field(t('Exact pace', 'קצב מדויק'), 'ob.rate', o.rate, { unit: t('kg / week', 'ק״ג / שבוע'), live: 'rate', id: 'ob-rate' })}
+        <div id="rate-hint" class="muted small">${rateHint()}</div>`)
       + field(t('Goal weight', 'משקל יעד'), 'ob.goalWeight', o.goalWeight, { unit: t('kg', 'ק״ג') }); break;
     case 5: body = head('🏃', t('How active are you?', 'כמה את/ה פעיל/ה?'))
       + `<div class="col">${actLabels().map(([a, b], i) => chip(a, b, o.activity === i, 'obAct', i)).join('')}</div>`; next = t('See my plan ✨', 'לתוכנית שלי ✨'); break;
     case 6: {
-      const tg = targets(o.sex, num(o.weight), num(o.height), num(o.age), o.activity, o.goal);
+      const tg = targets(o.sex, num(o.weight), num(o.height), num(o.age), o.activity, o.goal, num(o.rate));
+      const diff = Math.abs(num(o.weight) - num(o.goalWeight)), weeks = Math.max(1, Math.ceil(diff / num(o.rate, 0.5)));
       const st = (e, l, v) => `<div class="stat"><div>${e}</div><div class="over">${l}</div><div class="v" style="font-size:22px">${v}</div></div>`;
       body = head('🎉', t(`Your plan, ${o.name}`, `התוכנית שלך, ${o.name}`), t('You can change these any time in Settings.', 'אפשר לשנות בכל זמן בהגדרות.'))
         + `<div class="sun center"><div class="over">${t('Daily calories', 'קלוריות ביום')}</div><div class="big">${grouped(tg.calorieGoal)}</div></div>
-        <div class="stats3">${st('🥩', t('Protein', 'חלבון'), tg.proteinG + 'g')}${st('🍞', t('Carbs', 'פחמ׳'), tg.carbsG + 'g')}${st('🥑', t('Fat', 'שומן'), tg.fatG + 'g')}</div>`;
+        <div class="stats3">${st('🥩', t('Protein', 'חלבון'), tg.proteinG + 'g')}${st('🍞', t('Carbs', 'פחמ׳'), tg.carbsG + 'g')}${st('🥑', t('Fat', 'שומן'), tg.fatG + 'g')}</div>
+        ${o.goal !== 'maintain' && diff > 0 ? `<div class="muted">${t(`${o.goal === 'lose' ? 'Losing' : 'Gaining'} ${fmt(num(o.rate), 2)} kg a week, you could reach ${fmt(num(o.goalWeight))} kg in about ${weeks} weeks. You've got this! 💛`, `${o.goal === 'lose' ? 'בירידה' : 'בעלייה'} של ${fmt(num(o.rate), 2)} ק״ג בשבוע, אפשר להגיע ל-${fmt(num(o.goalWeight))} ק״ג בתוך כ-${weeks} שבועות. את/ה בדרך הנכונה! 💛`)}</div>` : ''}`;
       next = t('Start tracking 💪', 'מתחילים לעקוב 💪'); break;
     }
   }
@@ -900,7 +910,7 @@ Object.assign(ACT, {
   },
   editProfile() {
     const p = D.profile;
-    U.ob = { step: 1, name: p.name, sex: p.sex, age: String(p.age), height: String(p.heightCm), weight: fmt(currentWeight()), goalWeight: fmt(p.goalWeight), activity: p.activity, goal: p.goal };
+    U.ob = { step: 1, name: p.name, sex: p.sex, age: String(p.age), height: String(p.heightCm), weight: fmt(currentWeight()), goalWeight: fmt(p.goalWeight), activity: p.activity, goal: p.goal, rate: String(p.weeklyRate ?? (p.goal === 'gain' ? 0.25 : 0.5)) };
   },
   async exportData() {
     const images = {};
@@ -923,7 +933,8 @@ Object.assign(ACT, {
   },
   // onboarding
   obSex(s) { U.ob.sex = s; },
-  obGoal(g) { U.ob.goal = g; },
+  obGoal(g) { U.ob.goal = g; if (g === 'gain' && num(U.ob.rate) > 0.5) U.ob.rate = '0.25'; if (g === 'lose' && !num(U.ob.rate)) U.ob.rate = '0.5'; },
+  obRate(r) { U.ob.rate = r; },
   obAct(i) { U.ob.activity = +i; },
   obBack() { if (U.ob.step === 0 || (U.ob.step === 1 && D.profile)) { if (D.profile) U.ob = null; } else U.ob.step--; },
   obNext() {
@@ -935,10 +946,11 @@ Object.assign(ACT, {
     if (o.step === 3 && !(num(o.weight) >= 30 && num(o.weight) <= 300)) return bad(t('Enter your weight in kg', 'הזינו משקל בק״ג'));
     if (o.step === 3 && !o.goalWeight) o.goalWeight = o.weight;
     if (o.step === 4 && !(num(o.goalWeight) >= 30 && num(o.goalWeight) <= 300)) return bad(t('Enter your goal weight', 'הזינו משקל יעד'));
+    if (o.step === 4 && o.goal !== 'maintain' && !(num(o.rate) >= 0.05 && num(o.rate) <= 1.5)) return bad(t('Pick a pace between 0.05 and 1.5 kg a week', 'בחרו קצב בין 0.05 ל-1.5 ק״ג בשבוע'));
     if (o.step < 6) { o.step++; return; }
     const kg = num(o.weight), first = !D.profile;
     D.profile = { name: o.name.trim(), sex: o.sex, age: Math.round(num(o.age)), heightCm: Math.round(num(o.height)), startWeight: first ? kg : D.profile.startWeight, goalWeight: num(o.goalWeight), activity: o.activity, goal: o.goal,
-      ...targets(o.sex, kg, num(o.height), num(o.age), o.activity, o.goal) };
+      weeklyRate: o.goal === 'maintain' ? 0.5 : num(o.rate, 0.5), ...targets(o.sex, kg, num(o.height), num(o.age), o.activity, o.goal, o.goal === 'maintain' ? 0 : num(o.rate, 0.5)) };
     if (first) { D.startDate = today(); D.weights.push({ id: uid(), date: today(), kg }); }
     else if (Math.abs(kg - currentWeight()) > 0.05) addWeight(kg);
     U.ob = null; U.tab = 'home'; U.day = today(); save();
@@ -988,6 +1000,86 @@ $('#pick-backup').addEventListener('change', async (e) => {
     } }]);
   } catch { alertBox(t('That file is not a Kalo backup.', 'הקובץ הזה אינו גיבוי של Kalo.')); }
 });
+
+// ============================ COMMON FOODS ============================
+function rateHint() {
+  const o = U.ob, r = num(o?.rate);
+  if (!o || o.goal === 'maintain') return '';
+  if (o.goal === 'lose' && r > 1) return t('⚠️ More than 1 kg a week is very aggressive — consider a slower pace.', '⚠️ יותר מקילו בשבוע זה אגרסיבי מאוד — שקלו קצב איטי יותר.');
+  if (o.goal === 'gain' && r > 0.5) return t('⚠️ Gaining faster than 0.5 kg a week is mostly fat — consider 0.25–0.5.', '⚠️ עלייה מהירה מחצי קילו בשבוע היא בעיקר שומן — עדיף 0.25–0.5.');
+  if (r >= 0.05 && r <= 1.5) return t(`≈ ${Math.round(dailyDelta(r))} kcal a day ${o.goal === 'lose' ? 'below' : 'above'} maintenance`, `≈ ${Math.round(dailyDelta(r))} קק״ל ביום ${o.goal === 'lose' ? 'מתחת' : 'מעל'} לתחזוקה`);
+  return t('Pick between 0.05 and 1.5 kg a week', 'בחרו בין 0.05 ל-1.5 ק״ג בשבוע');
+}
+LIVE.rate = () => {
+  const h = $('#rate-hint'); if (h) h.textContent = rateHint();
+  $$('[data-a=obRate]').forEach((b) => b.classList.toggle('on', num(b.dataset.arg) === num(U.ob.rate)));
+};
+const cfName = (f) => (he ? f.he : f.en);
+const cfUnit = (f) => (he ? f.unitHe : f.unitEn);
+function commonList() {
+  const q = (U.common.q || '').trim().toLowerCase();
+  const shown = COMMON_FOODS.filter((f) => (U.common.cat === 'all' || f.cat === U.common.cat) && (!q || f.en.toLowerCase().includes(q) || f.he.includes(q)));
+  if (!shown.length) return `<div class="muted" style="padding:20px 0">${t('Nothing found — try another word, or use Manual entry.', 'לא נמצא — נסו מילה אחרת, או הזנה ידנית.')}</div>`;
+  return shown.map((f) => `<div class="card tight tap" data-a="pickCommon" data-arg="${f.id}"><div class="row">
+    <div class="emoji">${f.emoji}</div><div class="grow"><div class="bold">${esc(cfName(f))}</div>
+    <div class="muted tiny">${Math.round(f.kcal)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}${f.unitG ? ` · 1 ${esc(cfUnit(f))} ≈ ${Math.round((f.kcal * f.unitG) / 100)} ${t('kcal', 'קק״ל')}` : ''}</div></div>
+    <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`).join('');
+}
+function renderCommon() {
+  return `<div class="full" style="position:static"><div class="inner">
+    <div class="topbar"><button class="back" data-a="closeCommon">←</button><h2 class="grow">${t('Common foods 🥚', 'מאכלים נפוצים 🥚')}</h2></div>
+    ${field('', 'common.q', U.common.q, { type: 'text', live: 'common', ph: t('Search: chicken, egg, rice…', 'חיפוש: עוף, ביצה, אורז…') })}
+    <div class="pills">${FOOD_CATS.map((c) => pill(`${c.emoji} ${he ? c.he : c.en}`, U.common.cat === c.id, 'commonCat', c.id)).join('')}</div>
+    <div id="common-list" class="col">${commonList()}</div></div></div>`;
+}
+LIVE.common = () => { $('#common-list').innerHTML = commonList(); };
+
+let AMT = null; // {food, byUnit}
+function amountGrams() { const v = num($('#amt-in')?.value); return AMT.byUnit ? v * AMT.food.unitG : v; }
+LIVE.amt = () => {
+  const f = AMT.food, g = amountGrams(), k = g / 100;
+  $('#amt-kcal').textContent = `${Math.round(f.kcal * k)} ${t('kcal', 'קק״ל')}`;
+  $('#amt-macros').textContent = `${Math.round(g)}${t('g', 'ג׳')} · ${t('P', 'ח')} ${Math.round(f.protein * k)} · ${t('C', 'פ')} ${Math.round(f.carbs * k)} · ${t('F', 'ש')} ${Math.round(f.fat * k)}`;
+  $$('[data-a=amtQuick]').forEach((b) => b.classList.toggle('on', b.dataset.arg === $('#amt-in').value));
+};
+function amountQuick() {
+  return (AMT.byUnit ? ['1', '2', '3', '4'] : ['50', '100', '150', '200']).map((v) => `<button class="pill" data-a="amtQuick" data-arg="${v}">${v}</button>`).join('');
+}
+Object.assign(ACT, {
+  openCommon() { U.sheet = null; U.common = { q: '', cat: 'all' }; },
+  closeCommon() { U.common = null; },
+  commonCat(c) { U.common.cat = c; },
+  pickCommon(id) {
+    const f = COMMON_FOODS.find((x) => x.id === id);
+    AMT = { food: f, byUnit: f.unitG > 0 };
+    const toggle = f.unitG ? `<div class="row" style="margin-bottom:10px"><button class="pill on" data-a="amtMode" data-arg="unit">${t('By ' + esc(f.unitEn), 'לפי ' + esc(f.unitHe))}</button><button class="pill" data-a="amtMode" data-arg="g">${t('By grams', 'לפי גרם')}</button></div>` : '';
+    dialog(`${f.emoji} ${cfName(f)}`, `${toggle}
+      <div class="field"><label id="amt-label">${t('How much?', 'כמה?')}</label><div class="box"><input id="amt-in" inputmode="decimal" data-live="amt" value="${f.unitG ? 1 : 100}"><span class="unit" id="amt-unit">${f.unitG ? esc(cfUnit(f)) : t('g', 'ג׳')}</span></div></div>
+      <div class="row" id="amt-quick" style="margin-top:10px">${amountQuick()}</div>
+      <div class="card tight" style="margin-top:12px;background:var(--card2)"><div id="amt-kcal" class="accent" style="font-size:24px;font-weight:900"></div><div id="amt-macros" class="muted small"></div></div>`,
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Add ✅', 'הוספה ✅'), cls: 'accent', fn: () => {
+        const g = AMT.gramsAtClose, k = g / 100;
+        if (!(g > 0)) return;
+        D.foods.push({ id: uid(), date: U.day, time: Date.now(), name: `${cfName(f)} (${Math.round(g)}${t('g', 'ג׳')})`, calories: Math.round(f.kcal * k), protein: f.protein * k, carbs: f.carbs * k, fat: f.fat * k, imageId: null, source: 'common' });
+        U.common = null; U.tab = 'home'; save(); toast(t('Added! 🎉', 'נוסף! 🎉'));
+      } }]);
+    LIVE.amt();
+    return 'skip';
+  },
+  amtQuick(v) { $('#amt-in').value = v; LIVE.amt(); return 'skip'; },
+  amtMode(m) {
+    const g = amountGrams();
+    AMT.byUnit = m === 'unit';
+    $('#amt-in').value = AMT.byUnit ? fmt(g / AMT.food.unitG, 1) : String(Math.round(g));
+    $('#amt-unit').textContent = AMT.byUnit ? cfUnit(AMT.food) : t('g', 'ג׳');
+    $$('[data-a=amtMode]').forEach((b) => b.classList.toggle('on', b.dataset.arg === m));
+    $('#amt-quick').innerHTML = amountQuick(); LIVE.amt();
+    return 'skip';
+  },
+});
+// read the amount before the dialog closes (dialog buttons re-render the screen)
+const _dlg = ACT.dlg;
+ACT.dlg = (i) => { if (AMT && $('#amt-in')) AMT.gramsAtClose = amountGrams(); return _dlg(i); };
 
 // ============================ events ============================
 document.addEventListener('click', (e) => {
