@@ -556,7 +556,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v4</div>
+    <div class="muted tiny center">Kalo web · v5</div>
   </div>`;
 }
 
@@ -720,8 +720,35 @@ function barcodeVariants(code) {
   if (code.length === 8 || code.length === 14) v.push(code.replace(/^0+/, '').padStart(13, '0'));
   return [...new Set(v)];
 }
-// Sources, in order: Open Food Facts Israel → Open Food Facts worldwide → USDA FoodData Central (US branded foods).
+// ---------- shared products (Firebase Firestore): a barcode one user adds is found by everyone ----------
+const FB = { projectId: 'kalo-bbfc7', apiKey: '' };
+const fbUrl = (code) => `https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents/products/${code}${FB.apiKey ? `?key=${FB.apiKey}` : ''}`;
+const fbNum = (f) => (f ? num(f.doubleValue ?? f.integerValue) : 0);
+async function lookupShared(code) {
+  if (!FB.projectId) return null;
+  try {
+    const r = await fetch(fbUrl(code));
+    if (!r.ok) return null;
+    const f = (await r.json()).fields || {};
+    if (!f.name?.stringValue) return null;
+    return {
+      name: f.name.stringValue, calories: fbNum(f.calories), protein: fbNum(f.protein), carbs: fbNum(f.carbs), fat: fbNum(f.fat),
+      per100g: true, grams: fbNum(f.servingG) || 100, notes: t('Added by a Kalo user', 'נוסף על ידי משתמש Kalo'), source: 'barcode', barcode: code,
+    };
+  } catch { return null; }
+}
+async function shareProduct(p) {
+  if (!FB.projectId || !/^\d{8,14}$/.test(p.barcode)) return;
+  const n = (v, max) => Math.min(max, Math.max(0, num(v)));
+  const body = { fields: {
+    name: { stringValue: String(p.name).trim().slice(0, 80) }, calories: { doubleValue: n(p.calories, 900) }, protein: { doubleValue: n(p.protein, 100) },
+    carbs: { doubleValue: n(p.carbs, 100) }, fat: { doubleValue: n(p.fat, 100) }, servingG: { doubleValue: Math.min(2000, num(p.servingG) > 0 ? num(p.servingG) : 100) },
+  } };
+  try { await fetch(fbUrl(p.barcode), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch {}
+}
+// Sources, in order: Kalo users (shared) → Open Food Facts Israel → Open Food Facts worldwide → USDA FoodData Central (US branded foods).
 async function lookupBarcode(code) {
+  const shared = await lookupShared(code); if (shared) return shared;
   for (const c of barcodeVariants(code)) { const r = await lookupOFF(c, code); if (r) return r; }
   return lookupUSDA(code);
 }
@@ -851,7 +878,9 @@ Object.assign(ACT, {
     const g = r.per100g ? num(r.grams, 100) / 100 : 1;
     if (r.barcode && (r.productOnly || r.saveProduct)) {
       D.products = D.products.filter((p) => p.barcode !== r.barcode);
-      D.products.push({ barcode: r.barcode, name: r.name.trim(), calories: num(r.calories), protein: num(r.protein), carbs: num(r.carbs), fat: num(r.fat), servingG: num(r.grams, 100) });
+      const prod = { barcode: r.barcode, name: r.name.trim(), calories: num(r.calories), protein: num(r.protein), carbs: num(r.carbs), fat: num(r.fat), servingG: num(r.grams, 100) };
+      D.products.push(prod);
+      if (r.per100g !== false && r.source !== 'barcode') shareProduct(prod);
     }
     if (r.productOnly) { U.review = null; U.tab = 'settings'; save(); toast(t('Product saved 🏷️', 'המוצר נשמר 🏷️')); return; }
     let imageId = null;
