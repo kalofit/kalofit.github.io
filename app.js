@@ -593,7 +593,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v8</div>
+    <div class="muted tiny center">Kalo web · v9</div>
   </div>`;
 }
 
@@ -1231,7 +1231,7 @@ let healthPending = 0;
 function setHealthSteps(n, day = today()) {
   const v = Math.round(n);
   if (!(v >= 0 && v <= 200000)) return false;
-  D.steps[day] = v; (D.stepsHealth ||= {})[day] = true; D.settings.healthReady = true; save();
+  D.steps[day] = v; (D.stepsHealth ||= {})[day] = true; D.settings.healthOk = true; save();
   toast(t(`🍎 ${grouped(v)} steps from Apple Health`, `🍎 ${grouped(v)} צעדים מ-Apple Health`));
   return true;
 }
@@ -1266,7 +1266,7 @@ function pasteHealthDialog() {
     [{ label: t('Cancel', 'ביטול'), fn: () => {} }]);
 }
 Object.assign(ACT, {
-  healthSteps() { if (!D.settings.healthReady) healthGuide(); else runHealthShortcut(); return 'skip'; },
+  healthSteps() { if (!D.settings.healthOk) healthGuide(); else runHealthShortcut(); return 'skip'; },
   healthHelp() { healthGuide(); return 'skip'; },
   shotSteps(day) { shotSteps(day); return 'skip'; },
   healthAgain() { U.dialog = null; render(); runHealthShortcut(); return 'skip'; },
