@@ -72,7 +72,7 @@ const DB = {
 };
 
 const defaults = () => ({
-  profile: null, foods: [], weights: [], photos: [], products: [], workouts: [], steps: {}, startDate: null,
+  profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], steps: {}, startDate: null,
   settings: {
     lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'sun', provider: 'gemini',
     geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', stepGoal: 8000,
@@ -221,7 +221,7 @@ function renderOverlays() {
       <h2 style="margin-bottom:14px">${t('What did you eat? 😋', 'מה אכלתם? 😋')}</h2>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         ${tile('📸', t('Snap meal', 'צילום ארוחה'), t('AI calories', 'קלוריות ב-AI'), 'snapMeal', true)}
-        ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israeli products', 'מוצרים ישראליים'), 'scanFood')}
+        ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israel & worldwide', 'ישראל ועולם'), 'scanFood')}
         ${tile('🖼️', t('From gallery', 'מהגלריה'), t('Analyze a photo', 'ניתוח תמונה'), 'galleryMeal')}
         ${tile('✍️', t('Manual', 'ידני'), t('Type it in', 'הקלדה'), 'manualFood')}
         ${tile('🥚', t('Common foods', 'מאכלים נפוצים'), t('Chicken, eggs, veggies…', 'עוף, ביצים, ירקות…'), 'openCommon')}
@@ -546,7 +546,7 @@ function renderSettings() {
         <button class="btn" data-a="saveKey" data-arg="claude">${t('Save key', 'שמירת מפתח')}</button>`}</div></div>
 
     <div class="card">${title('🏷️', t('My products', 'המוצרים שלי'))}
-      <div class="muted small" style="margin-bottom:12px">${t('Barcodes are looked up in Open Food Facts (incl. Israeli 729… products). Products it doesn’t know can be added here once — then every scan recognizes them.', 'ברקודים נבדקים ב-Open Food Facts (כולל מוצרים ישראליים 729…). מוצר שלא מוכר שם אפשר להוסיף כאן פעם אחת — ומאז כל סריקה תזהה אותו.')}</div>
+      <div class="muted small" style="margin-bottom:12px">${t('Barcodes are looked up in Open Food Facts (Israel, then worldwide) and the USDA database of US products. Products it doesn’t know can be added here once — then every scan recognizes them.', 'ברקודים נבדקים ב-Open Food Facts (ישראל ואז כל העולם) ובמאגר USDA של מוצרים מארה״ב. מוצר שלא מוכר שם אפשר להוסיף כאן פעם אחת — ומאז כל סריקה תזהה אותו.')}</div>
       <button class="btn" data-a="scanProduct">${t('Add a product by barcode', 'הוספת מוצר לפי ברקוד')}</button>
       ${[...D.products].sort((a, b) => a.name.localeCompare(b.name)).map((pr) => `<div class="row" style="margin-top:10px"><div class="grow"><div class="bold ellipsis">${esc(pr.name)}</div>
         <div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')} · ${esc(pr.barcode)}</div></div><button class="iconbtn" data-a="delProduct" data-arg="${esc(pr.barcode)}">🗑️</button></div>`).join('')}</div>
@@ -556,7 +556,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v3</div>
+    <div class="muted tiny center">Kalo web · v4</div>
   </div>`;
 }
 
@@ -712,7 +712,40 @@ function startAiScan(camera, label, barcode = null, productOnly = false) {
 }
 
 // ============================ barcodes ============================
+// Same barcode in its other common forms: UPC-A (12 digits) ⇄ EAN-13 (leading 0).
+function barcodeVariants(code) {
+  const v = [code];
+  if (code.length === 12) v.push('0' + code);
+  if (code.length === 13 && code[0] === '0') v.push(code.slice(1));
+  if (code.length === 8 || code.length === 14) v.push(code.replace(/^0+/, '').padStart(13, '0'));
+  return [...new Set(v)];
+}
+// Sources, in order: Open Food Facts Israel → Open Food Facts worldwide → USDA FoodData Central (US branded foods).
 async function lookupBarcode(code) {
+  for (const c of barcodeVariants(code)) { const r = await lookupOFF(c, code); if (r) return r; }
+  return lookupUSDA(code);
+}
+async function lookupUSDA(code) {
+  try {
+    const gtin = code.replace(/^0+/, '').padStart(14, '0');
+    const r = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?query=${gtin}&dataType=Branded&pageSize=3&api_key=DEMO_KEY`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const f = (j.foods || []).find((x) => (x.gtinUpc || '').replace(/^0+/, '') === gtin.replace(/^0+/, ''));
+    if (!f) return null;
+    const val = (no) => { const n = (f.foodNutrients || []).find((x) => x.nutrientNumber === no); return n ? n.value : null; };
+    const kcal = val('208');
+    if (kcal == null) return null;
+    const title = (f.description || '').toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+    const brand = f.brandName || f.brandOwner || '';
+    const g = String(f.servingSizeUnit || '').toUpperCase().startsWith('G') || String(f.servingSizeUnit || '').toUpperCase() === 'ML' ? num(f.servingSize) : 0;
+    return {
+      name: brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${title} · ${brand}` : title, calories: num(kcal), protein: num(val('203')), carbs: num(val('205')), fat: num(val('204')),
+      per100g: true, grams: g > 0 ? g : 100, notes: t('From USDA (US products)', 'ממאגר USDA (מוצרים מארה״ב)'), source: 'barcode', barcode: code,
+    };
+  } catch { return null; }
+}
+async function lookupOFF(code, original) {
   const fields = 'product_name,product_name_he,product_name_en,brands,nutriments,serving_quantity,serving_size';
   for (const host of ['il', 'world']) {
     try {
@@ -728,7 +761,7 @@ async function lookupBarcode(code) {
       const brand = (p.brands || '').split(',')[0].trim();
       return {
         name: brand && !name.includes(brand) ? `${name} · ${brand}` : name, calories: num(kcal), protein: num(n.proteins_100g), carbs: num(n.carbohydrates_100g), fat: num(n.fat_100g),
-        per100g: true, grams: num(p.serving_quantity) > 0 ? num(p.serving_quantity) : 100, notes: p.serving_size ? t(`Serving: ${p.serving_size}`, `מנה: ${p.serving_size}`) : null, source: 'barcode', barcode: code,
+        per100g: true, grams: num(p.serving_quantity) > 0 ? num(p.serving_quantity) : 100, notes: p.serving_size ? t(`Serving: ${p.serving_size}`, `מנה: ${p.serving_size}`) : null, source: 'barcode', barcode: original,
       };
     } catch {}
   }
@@ -1016,20 +1049,28 @@ LIVE.rate = () => {
 };
 const cfName = (f) => (he ? f.he : f.en);
 const cfUnit = (f) => (he ? f.unitHe : f.unitEn);
+const isMine = (f) => f.id.startsWith('my_');
+const MINE_CAT = { id: 'mine', en: 'My foods', he: 'המאכלים שלי', emoji: '⭐' };
+const allFoods = () => [...(D.customFoods || []), ...COMMON_FOODS];
 function commonList() {
   const q = (U.common.q || '').trim().toLowerCase();
-  const shown = COMMON_FOODS.filter((f) => (U.common.cat === 'all' || f.cat === U.common.cat) && (!q || f.en.toLowerCase().includes(q) || f.he.includes(q)));
-  if (!shown.length) return `<div class="muted" style="padding:20px 0">${t('Nothing found — try another word, or use Manual entry.', 'לא נמצא — נסו מילה אחרת, או הזנה ידנית.')}</div>`;
-  return shown.map((f) => `<div class="card tight tap" data-a="pickCommon" data-arg="${f.id}"><div class="row">
+  const shown = allFoods().filter((f) => (U.common.cat === 'all' || f.cat === U.common.cat || (U.common.cat === 'mine' && isMine(f))) && (!q || f.en.toLowerCase().includes(q) || f.he.toLowerCase().includes(q)));
+  const add = `<div class="card tight tap" data-a="newCustom" style="border-color:var(--accent)"><div class="row">
+    <div class="emoji">✍️</div><div class="grow"><div class="bold">${t('Add your own food', 'הוספת מאכל משלך')}</div>
+    <div class="muted tiny">${t('Saved here for next time', 'נשמר כאן לפעם הבאה')}</div></div>
+    <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`;
+  if (!shown.length) return add + `<div class="muted" style="padding:20px 0">${t('Nothing found — try another word, or use Manual entry.', 'לא נמצא — נסו מילה אחרת, או הזנה ידנית.')}</div>`;
+  return add + shown.map((f) => `<div class="card tight tap" data-a="pickCommon" data-arg="${f.id}"><div class="row">
     <div class="emoji">${f.emoji}</div><div class="grow"><div class="bold">${esc(cfName(f))}</div>
     <div class="muted tiny">${Math.round(f.kcal)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}${f.unitG ? ` · 1 ${esc(cfUnit(f))} ≈ ${Math.round((f.kcal * f.unitG) / 100)} ${t('kcal', 'קק״ל')}` : ''}</div></div>
+    ${isMine(f) ? `<button class="link muted small" data-a="editCustom" data-arg="${f.id}">${t('Edit', 'עריכה')}</button>` : ''}
     <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`).join('');
 }
 function renderCommon() {
   return `<div class="full" style="position:static"><div class="inner">
     <div class="topbar"><button class="back" data-a="closeCommon">←</button><h2 class="grow">${t('Common foods 🥚', 'מאכלים נפוצים 🥚')}</h2></div>
     ${field('', 'common.q', U.common.q, { type: 'text', live: 'common', ph: t('Search: chicken, egg, rice…', 'חיפוש: עוף, ביצה, אורז…') })}
-    <div class="pills">${FOOD_CATS.map((c) => pill(`${c.emoji} ${he ? c.he : c.en}`, U.common.cat === c.id, 'commonCat', c.id)).join('')}</div>
+    <div class="pills">${(D.customFoods?.length ? [FOOD_CATS[0], MINE_CAT, ...FOOD_CATS.slice(1)] : FOOD_CATS).map((c) => pill(`${c.emoji} ${he ? c.he : c.en}`, U.common.cat === c.id, 'commonCat', c.id)).join('')}</div>
     <div id="common-list" class="col">${commonList()}</div></div></div>`;
 }
 LIVE.common = () => { $('#common-list').innerHTML = commonList(); };
@@ -1050,7 +1091,7 @@ Object.assign(ACT, {
   closeCommon() { U.common = null; },
   commonCat(c) { U.common.cat = c; },
   pickCommon(id) {
-    const f = COMMON_FOODS.find((x) => x.id === id);
+    const f = allFoods().find((x) => x.id === id);
     AMT = { food: f, byUnit: f.unitG > 0 };
     const toggle = f.unitG ? `<div class="row" style="margin-bottom:10px"><button class="pill on" data-a="amtMode" data-arg="unit">${t('By ' + esc(f.unitEn), 'לפי ' + esc(f.unitHe))}</button><button class="pill" data-a="amtMode" data-arg="g">${t('By grams', 'לפי גרם')}</button></div>` : '';
     dialog(`${f.emoji} ${cfName(f)}`, `${toggle}
@@ -1076,6 +1117,46 @@ Object.assign(ACT, {
     $('#amt-quick').innerHTML = amountQuick(); LIVE.amt();
     return 'skip';
   },
+});
+// ---------- your own foods ----------
+const CF_EMOJIS = ['🍽️', '🍗', '🥩', '🐟', '🥚', '🧀', '🥛', '🍞', '🍚', '🍝', '🥗', '🥦', '🍎', '🍌', '🥜', '🍫', '🍪', '🍕', '🍔', '🌯', '🥙', '🍲', '🥤', '☕'];
+function customEditor(f) {
+  const v = (x) => (x > 0 ? fmt(x, 1) : '');
+  const inp = (id, label, val, unit, mode = 'decimal') => `<div class="field"><label>${label}</label><div class="box"><input id="${id}" inputmode="${mode}" value="${esc(val)}">${unit ? `<span class="unit">${unit}</span>` : ''}</div></div>`;
+  const g = t('g', 'ג׳');
+  dialog(f.id ? t('Edit food', 'עריכת מאכל') : t('New food ✍️', 'מאכל חדש ✍️'), `<div class="col" style="gap:10px;max-height:62vh;overflow-y:auto">
+    ${inp('cf-name', t('Name', 'שם'), f.en || '', '', 'text')}
+    <div class="pills">${CF_EMOJIS.map((e) => `<button class="pill ${e === (f.emoji || '🍽️') ? 'on' : ''}" data-a="cfPick" data-arg="emoji:${e}">${e}</button>`).join('')}</div>
+    <div class="pills">${[MINE_CAT, ...FOOD_CATS.slice(1)].map((c) => `<button class="pill ${c.id === (f.cat || 'mine') ? 'on' : ''}" data-a="cfPick" data-arg="cat:${c.id}">${c.emoji} ${esc(he ? c.he : c.en)}</button>`).join('')}</div>
+    <div class="over">${t('Per 100 g (see the label)', 'ל-100 גרם (לפי התווית)')}</div>
+    ${inp('cf-kcal', t('Calories', 'קלוריות'), v(f.kcal), t('kcal', 'קק״ל'))}
+    <div class="row" style="gap:8px">${inp('cf-p', t('Protein', 'חלבון'), v(f.protein), g)}${inp('cf-c', t('Carbs', 'פחמ׳'), v(f.carbs), g)}${inp('cf-f', t('Fat', 'שומן'), v(f.fat), g)}</div>
+    <div class="over">${t('Optional: a unit, e.g. bowl = 250 g', 'רשות: יחידה, למשל קערה = 250 ג׳')}</div>
+    <div class="row" style="gap:8px">${inp('cf-unit', t('Unit', 'יחידה'), f.unitEn || '', '', 'text')}${inp('cf-ug', t('Weight', 'משקל'), v(f.unitG), g)}</div>
+  </div>`, [
+    ...(f.id ? [{ label: t('Delete', 'מחיקה'), cls: 'danger', fn: () => {
+      dialog(t(`Delete ${f.en}?`, `למחוק את ${f.en}?`), `<p class="muted">${t('It will be removed from your list. Food you already logged stays.', 'המאכל יוסר מהרשימה. מה שכבר רשמת יישאר.')}</p>`,
+        [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete', 'מחיקה'), cls: 'danger', fn: () => { D.customFoods = D.customFoods.filter((x) => x.id !== f.id); save(); } }]);
+    } }] : []),
+    { label: t('Cancel', 'ביטול'), fn: () => {} },
+    { label: t('Save ✅', 'שמירה ✅'), cls: 'accent', fn: () => {
+      const val = (id) => ($('#' + id)?.value || '').trim();
+      const name = val('cf-name'), unit = val('cf-unit');
+      const next = { id: f.id || 'my_' + Date.now(), cat: $('[data-arg^="cat:"].on')?.dataset.arg.slice(4) || 'mine', emoji: $('[data-arg^="emoji:"].on')?.dataset.arg.slice(6) || '🍽️',
+        en: name, he: name, kcal: num(val('cf-kcal')), protein: num(val('cf-p')), carbs: num(val('cf-c')), fat: num(val('cf-f')), unitG: unit ? num(val('cf-ug')) : 0, unitEn: unit, unitHe: unit };
+      if (!name || !(next.kcal > 0) || (unit && !(next.unitG > 0))) {
+        toast(t('Add a name, calories per 100 g, and the unit weight if you set a unit', 'הוסיפו שם, קלוריות ל-100 ג׳ ומשקל יחידה אם הגדרתם יחידה'));
+        return customEditor({ ...next, id: f.id });
+      }
+      D.customFoods = [next, ...(D.customFoods || []).filter((x) => x.id !== next.id)];
+      U.common.cat = 'mine'; save(); toast(t('Saved! ⭐', 'נשמר! ⭐'));
+    } },
+  ]);
+}
+Object.assign(ACT, {
+  newCustom() { customEditor({}); return 'skip'; },
+  editCustom(id) { customEditor(D.customFoods.find((x) => x.id === id)); return 'skip'; },
+  cfPick(arg, el) { const kind = arg.split(':')[0]; $$(`[data-arg^="${kind}:"]`).forEach((b) => b.classList.toggle('on', b === el)); return 'skip'; },
 });
 // read the amount before the dialog closes (dialog buttons re-render the screen)
 const _dlg = ACT.dlg;
