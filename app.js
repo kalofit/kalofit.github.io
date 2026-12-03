@@ -600,7 +600,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v10</div>
+    <div class="muted tiny center">Kalo web · v11</div>
   </div>`;
 }
 
@@ -1200,9 +1200,9 @@ Object.assign(ACT, {
   },
 });
 // ---------- steps from Apple Health ----------
-// A web page can't read Apple Health, so a tiny iPhone Shortcut ("Kalo Steps") reads today's steps and
+// A web page can't read Apple Health, so a tiny iPhone Shortcut ("Kalo") reads today's steps and
 // copies the number; Kalo then pastes it. Opening kalofit.github.io/?steps=1234 also works.
-const HEALTH_SHORTCUT = 'Kalo Steps';
+const HEALTH_SHORTCUT = 'Kalo';
 const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // ---- any phone: a screenshot of Samsung Health / Google Fit / Fitbit / Apple Health → the AI reads the steps ----
 const STEPS_SYSTEM = 'You read numbers from screenshots of health and fitness apps. Reply with ONLY a JSON object, no markdown.';
@@ -1249,7 +1249,7 @@ function healthGuide() {
     <p class="muted small">${t('Websites can’t open Apple Health directly, so set up a small iPhone Shortcut once (about 1 minute):', 'אתרים לא יכולים לפתוח את Apple Health ישירות, לכן מגדירים פעם אחת קיצור קטן באייפון (בערך דקה):')}</p>
     <ol class="small" style="padding-inline-start:20px;line-height:1.45">
       ${li('Open the <b>Shortcuts</b> app → tap <b>＋</b> (top corner).', 'פתחו את אפליקציית <b>קיצורים</b> ← לחצו <b>＋</b> (בפינה למעלה).')}
-      ${li('Tap the name at the top → <b>Rename</b> → type exactly <b>Kalo Steps</b> (English, with the space).', 'לחצו על השם למעלה ← <b>שינוי שם</b> ← כתבו בדיוק <b>Kalo Steps</b> (באנגלית, עם רווח).')}
+      ${li('Tap the name at the top → <b>Rename</b> → type exactly <b>Kalo</b> (English, capital K).', 'לחצו על השם למעלה ← <b>שינוי שם</b> ← כתבו בדיוק <b>Kalo</b> (באנגלית, K גדולה).')}
       ${li('Search actions for <b>Health Samples</b> → <b>Find Health Samples</b>. Set Type to <b>Steps</b>, add filter <b>Start Date is Today</b>.', 'בחיפוש הפעולות כתבו <b>דגימות</b> ← בחרו את פעולת <b>דגימות הבריאות</b>. סוג: <b>צעדים</b>, הוסיפו מסנן <b>תאריך התחלה — היום</b>.')}
       ${li('Search <b>Statistics</b> → <b>Calculate Statistics</b> → <b>Sum</b>.', 'חפשו <b>סטטיסטיקה</b> ← בחרו <b>סכום</b>.')}
       ${li('Search <b>Round</b> → <b>Round Number</b>. Then search <b>Clipboard</b> → <b>Copy to Clipboard</b>.', 'חפשו <b>עיגול</b> ← עיגול מספר. ואז חפשו <b>לוח</b> ← <b>העתקה ללוח</b>.')}
