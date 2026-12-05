@@ -726,7 +726,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v17</div>
+    <div class="muted tiny center">Kalo web · v18</div>
   </div>`;
 }
 
@@ -969,7 +969,9 @@ let scanStop = null;
 function renderScanner() {
   return `<div class="full" style="z-index:60"><div class="inner">
     <div class="topbar"><button class="back" data-a="closeScanner">←</button><h2 class="grow">${U.scanner.productOnly ? t('Scan a new product', 'סריקת מוצר חדש') : t('Scan barcode', 'סריקת ברקוד')}</h2></div>
-    <div class="video-wrap"><video id="scan-video" playsinline muted autoplay></video><div class="frame"></div></div>
+    <div class="video-wrap" data-a="scanFocus"><video id="scan-video" playsinline muted autoplay></video><div class="frame"></div>
+      <button id="scan-torch" class="iconbtn" data-a="scanTorch" style="display:none;position:absolute;top:12px;inset-inline-end:12px;background:rgba(0,0,0,.55);color:#fff;font-size:20px">🔦</button>
+      <div class="tiny" style="position:absolute;bottom:10px;left:0;right:0;text-align:center;color:#fff;text-shadow:0 1px 3px #000">${t('Tap to focus', 'הקישו למיקוד')}</div></div>
     <div id="scan-msg" class="muted small center">${t('Point the camera at the barcode', 'כוונו את המצלמה לברקוד')}</div>
     <div class="over">${t('Or type the number', 'או הקלידו את המספר')}</div>
     <div class="row">${field('', '', '', { id: 'scan-code', type: 'int', ph: '7290000000000' })}<button class="btn sm" data-a="typedBarcode">${t('Go', 'חיפוש')}</button></div>
@@ -996,6 +998,45 @@ function upcEtoA(e) { // 8-digit UPC-E → 12-digit UPC-A
   return n + body + c;
 }
 const validCode = (code) => gtinOk(code) || (code.length === 8 && gtinOk(upcEtoA(code) || ''));
+const SCAN = { track: null, caps: {}, torch: false };
+// Many phones have several back cameras; browsers sometimes pick the ultra-wide one, which has no autofocus.
+async function openBackCamera(cam) {
+  let stream = await navigator.mediaDevices.getUserMedia(cam);
+  try {
+    const caps = stream.getVideoTracks()[0].getCapabilities?.() || {};
+    if (caps.focusMode && !caps.focusMode.includes('continuous')) {
+      const backs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput' && /back|rear|environment|אחור/i.test(d.label));
+      for (const d of backs) {
+        const s2 = await navigator.mediaDevices.getUserMedia({ ...cam, video: { ...cam.video, facingMode: undefined, deviceId: { exact: d.deviceId } } }).catch(() => null);
+        if (!s2) continue;
+        const c2 = s2.getVideoTracks()[0].getCapabilities?.() || {};
+        if (c2.focusMode?.includes('continuous')) { stream.getTracks().forEach((tr) => tr.stop()); return s2; }
+        s2.getTracks().forEach((tr) => tr.stop());
+      }
+    }
+  } catch {}
+  return stream;
+}
+// Sharpen along the bars and stretch contrast: helps a reader with a slightly blurry picture
+function sharpenBars(src, k = 2, rad = 3) {
+  const w = src.width, h = src.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(src, 0, 0);
+  const im = ctx.getImageData(0, 0, w, h), d = im.data, g = new Float32Array(w);
+  for (let y = 0; y < h; y++) {
+    let lo = 255, hi = 0;
+    for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; g[x] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; if (g[x] < lo) lo = g[x]; if (g[x] > hi) hi = g[x]; }
+    const span = Math.max(20, hi - lo);
+    let s = 0, n = 0;
+    for (let x = 0; x <= Math.min(rad, w - 1); x++) { s += g[x]; n++; }
+    for (let x = 0; x < w; x++) {
+      if (x - rad - 1 >= 0) { s -= g[x - rad - 1]; n--; }
+      if (x > 0 && x + rad < w) { s += g[x + rad]; n++; }
+      let v = g[x] + k * (g[x] - s / n); v = ((v - lo) / span) * 255;
+      const i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  ctx.putImageData(im, 0, 0); return c;
+}
 function makeVoter(need) {
   const hits = new Map();
   return (code) => {
@@ -1012,25 +1053,56 @@ async function openScanner(productOnly = false) {
   const onCode = (code) => { if (done) return; done = true; navigator.vibrate?.(60); closeScanner(); handleBarcode(code, productOnly); };
   const cam = { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }, audio: false };
   try {
-    if ('BarcodeDetector' in window) {
-      const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-      const stream = await navigator.mediaDevices.getUserMedia(cam);
-      video.srcObject = stream; await video.play();
-      let alive = true; scanStop = () => { alive = false; stream.getTracks().forEach((tr) => tr.stop()); };
-      const vote = makeVoter(3);
-      const tick = async () => { if (!alive) return; try { for (const b of await det.detect(video)) { const c = vote(b.rawValue); if (c) return onCode(c); } } catch {} requestAnimationFrame(tick); };
-      tick();
-    } else {
-      await loadZXing();
-      const Z = window.ZXing;
-      const hints = new Map();
+    const native = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }) : null;
+    // ZXing is a second, independent reader: it often gets codes the phone's own reader misses (blur, glare)
+    let zx = null;
+    const zxReady = loadZXing().then(() => {
+      const Z = window.ZXing, hints = new Map();
       hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
       hints.set(Z.DecodeHintType.TRY_HARDER, true);
-      const reader = new Z.BrowserMultiFormatReader(hints, 120);
-      scanStop = () => reader.reset();
-      const vote = makeVoter(2);
-      await reader.decodeFromConstraints(cam, video, (res) => { const c = res && vote(res.getText()); if (c) onCode(c); });
-    }
+      const r = new Z.MultiFormatReader(); r.setHints(hints);
+      zx = (canvas) => { try { return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)))).getText(); } catch { return null; } };
+    }).catch(() => {});
+    if (!native) await zxReady;
+    if (!native && !zx) throw new Error('lib');
+    const stream = await openBackCamera(cam);
+    video.srcObject = stream; await video.play();
+    let alive = true; scanStop = () => { alive = false; SCAN.track = null; stream.getTracks().forEach((tr) => tr.stop()); };
+    // zoom in a little so the phone can stay ~20 cm away, where the camera can focus
+    const track = stream.getVideoTracks()[0];
+    SCAN.track = track; SCAN.torch = false;
+    try {
+      const caps = track.getCapabilities?.() || {}, adv = {};
+      SCAN.caps = caps;
+      if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
+      if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(caps.zoom.max, 2);
+      if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] });
+      if (caps.torch) { const b = $('#scan-torch'); if (b) b.style.display = 'grid'; }
+    } catch {}
+    const vote = makeVoter(2);
+    const crop = document.createElement('canvas'), cx = crop.getContext('2d', { willReadFrequently: true });
+    const started = Date.now();
+    let frame = 0, hinted = false;
+    const tick = async () => {
+      if (!alive) return;
+      try {
+        const vw = video.videoWidth, vh = video.videoHeight;
+        if (vw) {
+          // the band around the yellow frame, scaled to a size readers like
+          const sw = vw * 0.92, sh = vh * 0.42, sc = Math.min(1, 1280 / sw);
+          crop.width = Math.round(sw * sc); crop.height = Math.round(sh * sc);
+          cx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, crop.width, crop.height);
+          const reads = [];
+          if (native) for (const b of await native.detect(frame % 2 ? video : crop)) reads.push(b.rawValue);
+          if (zx && (!native || frame % 3 === 0)) { const z = zx(frame % 2 ? sharpenBars(crop) : crop); if (z) reads.push(z); }
+          for (const r of reads) { const c = vote(r); if (c) return onCode(c); }
+          if (!hinted && Date.now() - started > 5000 && msg) { hinted = true; msg.innerHTML = t('Tip: hold the phone about 20 cm away and tilt it a little so the light doesn’t shine on the bars ✨', 'טיפ: החזיקו את הטלפון במרחק של כ-20 ס״מ והטו מעט, כדי שהאור לא יבריק על הפסים ✨'); }
+        }
+      } catch {}
+      frame++;
+      if (native) requestAnimationFrame(tick); else setTimeout(tick, 90);
+    };
+    tick();
   } catch (e) {
     if (msg) msg.innerHTML = `<span class="danger bold">${e.message === 'lib' ? t('Could not load the scanner (no internet?). Type the barcode number below.', 'לא ניתן לטעון את הסורק (אין אינטרנט?). הקלידו את מספר הברקוד למטה.')
       : t('Camera not available — allow camera access for this site, or type the barcode number below.', 'המצלמה לא זמינה — אשרו גישה למצלמה, או הקלידו את מספר הברקוד למטה.')}</span>`;
@@ -1058,6 +1130,23 @@ async function handleBarcode(code, productOnly) {
 Object.assign(ACT, {
   noop() {},
   nfRetry(po) { const c = ($('#nf-code')?.value || '').replace(/\D/g, ''); if (!c) return 'skip'; U.dialog = null; render(); handleBarcode(c, !!po); return 'skip'; },
+  async scanTorch() {
+    if (!SCAN.track) return 'skip';
+    SCAN.torch = !SCAN.torch;
+    try { await SCAN.track.applyConstraints({ advanced: [{ torch: SCAN.torch }] }); } catch { SCAN.torch = false; }
+    const b = $('#scan-torch'); if (b) b.style.background = SCAN.torch ? 'var(--accent)' : 'rgba(0,0,0,.55)';
+    return 'skip';
+  },
+  async scanFocus() {
+    const tr = SCAN.track, modes = SCAN.caps.focusMode || [];
+    if (!tr) return 'skip';
+    try {
+      if (modes.includes('single-shot')) await tr.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+      if (modes.includes('continuous')) setTimeout(() => tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}), 800);
+    } catch {}
+    toast(t('Focusing… 🎯', 'ממקד… 🎯'));
+    return 'skip';
+  },
   nfRescan(po) { U.dialog = null; openScanner(!!po); return 'skip'; },
   tab(a) { U.tab = a; if (a === 'home') U.day = U.day || today(); },
   day(a) { U.day = a; },
