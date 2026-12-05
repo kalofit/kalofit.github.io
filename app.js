@@ -90,7 +90,7 @@ const DB = {
 };
 
 const defaults = () => ({
-  profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], startDate: null,
+  profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], startDate: null, cloudUid: null, cloudRev: 0,
   settings: {
     lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'sun', provider: 'gemini',
     geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', mode: 'auto',
@@ -98,7 +98,7 @@ const defaults = () => ({
 });
 let D = defaults();
 let saveTimer = 0;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => DB.set('state', D).catch(() => toast(t('Could not save!', 'השמירה נכשלה!'))), 150); }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => DB.set('state', D).catch(() => toast(t('Could not save!', 'השמירה נכשלה!'))), 150); schedulePush(); }
 
 const imgCache = new Map();
 async function putImg(id, dataUrl) { imgCache.set(id, dataUrl); await DB.set('img:' + id, dataUrl); }
@@ -107,6 +107,123 @@ function delImg(id) { if (!id) return; imgCache.delete(id); DB.del('img:' + id);
 function hydrateImages() {
   $$('img[data-img]').forEach(async (el) => { const v = await getImg(el.dataset.img); if (v) el.src = v; else el.style.visibility = 'hidden'; });
 }
+
+// ============================ account & cloud sync (Firebase) ============================
+// Signed-in users keep everything in Firestore under users/{uid} (food log split by month in users/{uid}/foods/{YYYY-MM}).
+// Photos and AI keys stay on the device.
+const FB_CFG = { apiKey: 'AIzaSyA9Ds1KikZgvVKjMZ_k8mpceQP3hi7WXms', authDomain: 'kalo-bbfc7.firebaseapp.com', projectId: 'kalo-bbfc7', appId: '1:1040721034447:web:c072f2108ff83998804bba' };
+const FB_V = '12.12.0';
+const LOCAL_ONLY = ['geminiKey', 'claudeKey'];
+const CLOUD = { user: null, status: 'off', at: 0 };
+let fb = null, lastPushed = {}, pushTimer = 0, myRev = 0, unlisten = null;
+async function fbInit() {
+  if (fb) return fb;
+  const [a, au, fs] = await Promise.all(['app', 'auth', 'firestore'].map((n) => import(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-${n}.js`)));
+  const app = a.initializeApp(FB_CFG);
+  fb = { auth: au.getAuth(app), db: fs.getFirestore(app), au, fs };
+  au.onAuthStateChanged(fb.auth, onUser);
+  return fb;
+}
+function cloudSplit() {
+  const st = JSON.parse(JSON.stringify(D)), months = {};
+  for (const f of st.foods) (months[f.date.slice(0, 7)] ||= []).push(f);
+  delete st.foods; delete st.photos; delete st.cloudUid; delete st.cloudRev;
+  for (const k of LOCAL_ONLY) delete st.settings[k];
+  return { main: st, months };
+}
+function schedulePush() { if (CLOUD.user && D.cloudUid === CLOUD.user.uid) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 1200); } }
+async function push() {
+  if (!fb || !CLOUD.user || D.cloudUid !== CLOUD.user.uid) return;
+  const { fs, db } = fb, uid = CLOUD.user.uid, { main, months } = cloudSplit();
+  const b = fs.writeBatch(db), next = { ...lastPushed };
+  let n = 0;
+  for (const [m, arr] of Object.entries(months)) { const j = JSON.stringify(arr); if (next['m' + m] !== j) { b.set(fs.doc(db, 'users', uid, 'foods', m), { json: j }); next['m' + m] = j; n++; } }
+  for (const k of Object.keys(next)) if (k[0] === 'm' && !months[k.slice(1)]) { b.delete(fs.doc(db, 'users', uid, 'foods', k.slice(1))); delete next[k]; n++; }
+  const mj = JSON.stringify(main);
+  if (!n && next.main === mj) return;
+  myRev = Date.now();
+  b.set(fs.doc(db, 'users', uid), { json: mj, rev: myRev });
+  next.main = mj;
+  CLOUD.status = 'syncing'; refreshAccount();
+  try { await b.commit(); lastPushed = next; D.cloudRev = myRev; DB.set('state', D); CLOUD.status = 'synced'; CLOUD.at = Date.now(); }
+  catch (e) { console.error(e); CLOUD.status = 'error'; }
+  refreshAccount();
+}
+async function pull() {
+  const { fs, db } = fb, uid = CLOUD.user.uid;
+  const main = await fs.getDoc(fs.doc(db, 'users', uid));
+  if (!main.exists()) return null;
+  const docs = await fs.getDocs(fs.collection(db, 'users', uid, 'foods'));
+  const foods = [], pushed = { main: main.data().json };
+  docs.forEach((d) => { const j = d.data().json; pushed['m' + d.id] = j; foods.push(...JSON.parse(j)); });
+  return { st: JSON.parse(main.data().json), foods, rev: main.data().rev || 0, pushed };
+}
+function applyCloud(c) {
+  const keep = {}; for (const k of LOCAL_ONLY) keep[k] = D.settings[k];
+  const photos = D.photos;
+  D = Object.assign(defaults(), c.st, { foods: c.foods, photos, cloudUid: CLOUD.user.uid, cloudRev: c.rev });
+  D.settings = Object.assign(defaults().settings, c.st.settings || {}, keep);
+  lastPushed = c.pushed;
+  if (D.profile) U.ob = null;
+  DB.set('state', D); render();
+}
+// first sign-in on a device that already has data: keep both (the account's profile and settings win)
+function mergeLocal(c) {
+  const local = D, byKey = (a, b, k) => { const m = new Map(); [...(a || []), ...(b || [])].forEach((x) => m.set(x[k], x)); return [...m.values()]; };
+  applyCloud(c);
+  D.foods = byKey(c.foods, local.foods, 'id'); D.weights = byKey(D.weights, local.weights, 'id'); D.workouts = byKey(D.workouts, local.workouts, 'id');
+  D.customFoods = byKey(D.customFoods, local.customFoods, 'id'); D.products = byKey(D.products, local.products, 'barcode');
+  D.startDate = [D.startDate, local.startDate].filter(Boolean).sort()[0] || null;
+  lastPushed = {};
+}
+async function onUser(user) {
+  CLOUD.user = user;
+  if (unlisten) { unlisten(); unlisten = null; }
+  if (!user) { CLOUD.status = 'off'; refreshAccount(); return; }
+  CLOUD.status = 'syncing'; refreshAccount();
+  try {
+    const c = await pull();
+    if (D.cloudUid !== user.uid) {
+      if (c && c.st.profile) { if (D.profile) mergeLocal(c); else applyCloud(c); }
+      D.cloudUid = user.uid; lastPushed = c && !D.profile ? c.pushed : lastPushed;
+      DB.set('state', D); render();
+    } else if (c && c.rev > (D.cloudRev || 0)) applyCloud(c);
+    else if (c) lastPushed = c.pushed;
+    await push();
+    CLOUD.status = 'synced'; CLOUD.at = Date.now(); refreshAccount();
+    // changes made on another device show up here
+    unlisten = fb.fs.onSnapshot(fb.fs.doc(fb.db, 'users', user.uid), (snap) => {
+      const rev = snap.exists() ? snap.data().rev || 0 : 0;
+      if (rev && rev !== myRev && rev > (D.cloudRev || 0) && !snap.metadata.hasPendingWrites && !U.review && !U.editor && !U.dialog && !U.busy)
+        pull().then((x) => x && applyCloud(x)).catch(() => {});
+    });
+  } catch (e) { console.error(e); CLOUD.status = 'error'; refreshAccount(); }
+}
+async function signIn() {
+  try {
+    await fbInit();
+    const prov = new fb.au.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' });
+    try { await fb.au.signInWithPopup(fb.auth, prov); }
+    catch (e) { if (/popup-blocked|operation-not-supported/.test(e.code || '')) await fb.au.signInWithRedirect(fb.auth, prov); else throw e; }
+  } catch (e) {
+    if (!/popup-closed|cancelled-popup/.test(e.code || '')) alertBox(t('Sign-in didn’t work: ', 'הכניסה לא הצליחה: ') + (e.code || e.message));
+  }
+}
+function accountCard() {
+  const u = CLOUD.user;
+  const inner = !u && !D.cloudUid
+    ? `<div class="muted small" style="margin:-4px 0 12px">${t('Right now your data lives only in this browser. Sign in to back it up and use Kalo on any phone or computer.', 'כרגע הנתונים שמורים רק בדפדפן הזה. התחברו כדי לגבות אותם ולהשתמש ב-Kalo בכל טלפון או מחשב.')}</div>
+       <button class="btn" data-a="signIn">${GOOGLE_G} ${t('Sign in with Google', 'כניסה עם Google')}</button>`
+    : !u ? `<div class="muted small">${t('Connecting to your account…', 'מתחבר לחשבון…')}</div>`
+    : `<div class="row" style="gap:12px">${u.photoURL ? `<img src="${esc(u.photoURL)}" referrerpolicy="no-referrer" style="width:44px;height:44px;border-radius:50%">` : '<div class="emoji">👤</div>'}
+        <div class="grow"><div class="bold ellipsis">${esc(u.displayName || '')}</div><div class="muted tiny ellipsis">${esc(u.email || '')}</div></div></div>
+       <div class="small" style="margin-top:10px">${{ synced: t('✅ Synced', '✅ מסונכרן'), syncing: t('🔄 Syncing…', '🔄 מסנכרן…'), error: t('⚠️ Couldn’t sync — will retry', '⚠️ הסנכרון נכשל — ננסה שוב'), off: '' }[CLOUD.status] || ''}</div>
+       <div class="muted tiny" style="margin-top:4px">${t('Photos and AI keys stay on this device.', 'תמונות ומפתחות AI נשארים במכשיר הזה.')}</div>
+       <button class="link muted small" style="padding:10px 0 0" data-a="signOut">${t('Sign out', 'התנתקות')}</button>`;
+  return `<div class="card" id="acct-card"><div class="row" style="margin-bottom:10px"><span style="font-size:18px">☁️</span><h2>${t('Account & backup', 'חשבון וגיבוי')}</h2></div>${inner}</div>`;
+}
+const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" style="background:#fff;border-radius:50%;padding:2px"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
+function refreshAccount() { const el = $('#acct-card'); if (el) el.outerHTML = accountCard(); }
 
 // ============================ nutrition ============================
 const ACT_MULT = [1.2, 1.375, 1.55, 1.725, 1.9];
@@ -563,6 +680,7 @@ function renderSettings() {
   const p = D.profile, s = D.settings;
   const title = (e, x) => `<div class="row" style="margin-bottom:10px"><span style="font-size:18px">${e}</span><h2>${x}</h2></div>`;
   return `<div class="screen"><h1>${t('Settings', 'הגדרות')} ⚙️</h1>
+    ${accountCard()}
     <div class="sun" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--on) 10%, transparent)">😎</div>
       <div class="grow"><h2>${esc(p.name)}</h2><div class="soft small">${p.sex === 'male' ? t('Male', 'זכר') : t('Female', 'נקבה')} · ${p.age} · ${p.heightCm} ${t('cm', 'ס״מ')} · ${actLabels()[p.activity][0]}</div>
       <div class="soft small">${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</div></div></div>
@@ -608,7 +726,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v14</div>
+    <div class="muted tiny center">Kalo web · v15</div>
   </div>`;
 }
 
@@ -626,6 +744,7 @@ function renderOnboarding() {
         <div class="row" style="justify-content:center">${pill('English', !he, 'lang', 'en')}${pill('עברית', he, 'lang', 'he')}</div>
         <div class="card col">${[['📸', t('Snap a meal, AI counts the calories', 'צלמו ארוחה, ה-AI סופר קלוריות')], ['🏷️', t('Scan Israeli barcodes', 'סריקת ברקודים ישראליים')], ['⚖️', t('Track weight & progress photos', 'מעקב משקל ותמונות התקדמות')], ['🏋️', t('Log your workouts', 'תיעוד אימונים')]]
           .map(([e, x]) => `<div class="feat"><div class="emoji">${e}</div><b>${x}</b></div>`).join('')}</div>`;
+      body += D.profile ? '' : `<button class="btn ghost" data-a="signIn">${GOOGLE_G} ${t('I already use Kalo — sign in with Google', 'כבר יש לי Kalo — כניסה עם Google')}</button>`;
       next = t("Let's go 🚀", 'יאללה 🚀'); back = !!D.profile; break;
     case 1: body = head('👋', t("What's your name?", 'איך קוראים לך?')) + field('', 'ob.name', o.name, { type: 'text', ph: t('Name', 'שם') }); break;
     case 2: body = head('🙂', t('A bit about you', 'קצת עליך'), t('Used to calculate your calories', 'משמש לחישוב הקלוריות'))
@@ -1041,11 +1160,25 @@ Object.assign(ACT, {
     return 'skip';
   },
   importData() { const el = $('#pick-backup'); el.value = ''; el.click(); return 'skip'; },
+  signIn() { signIn(); return 'skip'; },
+  signOut() {
+    dialog(t('Sign out?', 'להתנתק?'), `<p class="muted">${t('Your data stays safe in your Google account and is removed from this device. Sign in again any time to get it back.', 'הנתונים נשמרים בחשבון Google ויימחקו מהמכשיר הזה. אפשר להתחבר שוב בכל זמן ולקבל אותם בחזרה.')}</p>`,
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Sign out', 'התנתקות'), cls: 'danger', fn: async () => {
+        clearTimeout(pushTimer); await push();
+        await fb.au.signOut(fb.auth);
+        for (const k of await DB.keys()) await DB.del(k);
+        const keep = { lang: D.settings.lang, theme: D.settings.theme, mode: D.settings.mode };
+        D = defaults(); Object.assign(D.settings, keep); imgCache.clear(); lastPushed = {}; U.ob = null; U.tab = 'home'; await DB.set('state', D); render();
+      } }]);
+    return 'skip';
+  },
   resetAll() {
     dialog(t('Reset everything?', 'לאפס הכול?'), `<p>${t('This deletes your profile, food log, workouts, weights and progress photos from this device. It can’t be undone.', 'פעולה זו מוחקת את הפרופיל, יומן האוכל, האימונים, המשקלים ותמונות ההתקדמות מהמכשיר. אי אפשר לבטל.')}</p>`,
       [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete all', 'מחיקת הכול'), cls: 'danger', fn: async () => {
+        clearTimeout(pushTimer);
+        if (CLOUD.user) await fb.au.signOut(fb.auth);
         for (const k of await DB.keys()) await DB.del(k);
-        const keep = { lang: D.settings.lang, theme: D.settings.theme }; D = defaults(); Object.assign(D.settings, keep); imgCache.clear(); U.ob = null; U.tab = 'home'; await DB.set('state', D); render();
+        const keep = { lang: D.settings.lang, theme: D.settings.theme, mode: D.settings.mode }; D = defaults(); Object.assign(D.settings, keep); imgCache.clear(); U.ob = null; U.tab = 'home'; await DB.set('state', D); render();
       } }]);
     return 'skip';
   },
@@ -1441,6 +1574,7 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
     if (saved) { D = Object.assign(defaults(), saved); D.settings = Object.assign(defaults().settings, saved.settings || {}); }
     if (D.profile && !D.startDate) D.startDate = today();
     navigator.storage?.persist?.();
+    if (D.cloudUid) fbInit().catch(() => {});
   } catch (e) {
     console.error(e);
   }
