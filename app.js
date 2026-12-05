@@ -726,7 +726,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v18</div>
+    <div class="muted tiny center">Kalo web · v19</div>
   </div>`;
 }
 
@@ -1001,17 +1001,21 @@ const validCode = (code) => gtinOk(code) || (code.length === 8 && gtinOk(upcEtoA
 const SCAN = { track: null, caps: {}, torch: false };
 // Many phones have several back cameras; browsers sometimes pick the ultra-wide one, which has no autofocus.
 async function openBackCamera(cam) {
+  // score a camera: flashlight +2, continuous autofocus +1 (Samsung's main back camera has both)
+  const score = (tr) => { const c = tr.getCapabilities?.() || {}; return (c.torch ? 2 : 0) + (c.focusMode?.includes('continuous') ? 1 : 0); };
   let stream = await navigator.mediaDevices.getUserMedia(cam);
   try {
-    const caps = stream.getVideoTracks()[0].getCapabilities?.() || {};
-    if (caps.focusMode && !caps.focusMode.includes('continuous')) {
-      const backs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput' && /back|rear|environment|אחור/i.test(d.label));
+    let best = score(stream.getVideoTracks()[0]);
+    if (best < 3 && stream.getVideoTracks()[0].getCapabilities) {
+      const curId = stream.getVideoTracks()[0].getSettings?.().deviceId;
+      const backs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput' && d.deviceId !== curId && /back|rear|environment|אחור/i.test(d.label));
       for (const d of backs) {
+        stream.getTracks().forEach((tr) => tr.stop()); // phones can only open one camera at a time
         const s2 = await navigator.mediaDevices.getUserMedia({ ...cam, video: { ...cam.video, facingMode: undefined, deviceId: { exact: d.deviceId } } }).catch(() => null);
-        if (!s2) continue;
-        const c2 = s2.getVideoTracks()[0].getCapabilities?.() || {};
-        if (c2.focusMode?.includes('continuous')) { stream.getTracks().forEach((tr) => tr.stop()); return s2; }
-        s2.getTracks().forEach((tr) => tr.stop());
+        if (!s2) { stream = await navigator.mediaDevices.getUserMedia(cam); continue; }
+        const sc = score(s2.getVideoTracks()[0]);
+        if (sc > best) { best = sc; stream = s2; if (sc >= 3) break; }
+        else { s2.getTracks().forEach((tr) => tr.stop()); stream = await navigator.mediaDevices.getUserMedia(cam); }
       }
     }
   } catch {}
@@ -1077,7 +1081,8 @@ async function openScanner(productOnly = false) {
       if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
       if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(caps.zoom.max, 2);
       if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] });
-      if (caps.torch) { const b = $('#scan-torch'); if (b) b.style.display = 'grid'; }
+      // iPhone browsers can't turn on the flashlight; elsewhere show the button and just try
+      if (caps.torch || !/iPhone|iPad|iPod/.test(navigator.userAgent)) { const b = $('#scan-torch'); if (b) b.style.display = 'grid'; }
     } catch {}
     const vote = makeVoter(2);
     const crop = document.createElement('canvas'), cx = crop.getContext('2d', { willReadFrequently: true });
@@ -1133,7 +1138,13 @@ Object.assign(ACT, {
   async scanTorch() {
     if (!SCAN.track) return 'skip';
     SCAN.torch = !SCAN.torch;
-    try { await SCAN.track.applyConstraints({ advanced: [{ torch: SCAN.torch }] }); } catch { SCAN.torch = false; }
+    try {
+      await SCAN.track.applyConstraints({ advanced: [{ torch: SCAN.torch }] });
+      if (SCAN.torch && SCAN.track.getSettings?.().torch === false) throw 0;
+    } catch {
+      SCAN.torch = false;
+      toast(t('This phone’s browser doesn’t allow the flashlight here 😕', 'הדפדפן בטלפון הזה לא מאפשר להדליק את הפנס 😕'));
+    }
     const b = $('#scan-torch'); if (b) b.style.background = SCAN.torch ? 'var(--accent)' : 'rgba(0,0,0,.55)';
     return 'skip';
   },
