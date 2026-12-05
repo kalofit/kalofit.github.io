@@ -42,7 +42,7 @@ const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const mix = (a, b, w) => '#' + hex(a).map((x, i) => Math.round(x * w + hex(b)[i] * (1 - w)).toString(16).padStart(2, '0')).join('');
 const lum = (c) => { const [r, g, b] = hex(c).map((x) => x / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 function applyTheme() {
-  const p = THEMES.find((x) => x.id === D.settings.theme) || THEMES[0];
+  const p = THEMES.find((x) => x.id === D.settings.theme) || THEMES.find((x) => x.id === 'ice');
   const dark = isDark();
   let v;
   if (dark) v = { ...p, on: p.bg, atext: p.accent, danger: '#FF6B5B', coral: '#FF8A65', mint: '#5EE6A8', sky: '#6CC6FF', lilac: '#B69CFF' };
@@ -92,7 +92,7 @@ const DB = {
 const defaults = () => ({
   profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], startDate: null, cloudUid: null, cloudRev: 0,
   settings: {
-    lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'sun', provider: 'gemini',
+    lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'ice', provider: 'gemini',
     geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', mode: 'auto',
   },
 });
@@ -727,7 +727,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v21</div>
+    <div class="muted tiny center">Kalo web · v22</div>
   </div>`;
 }
 
