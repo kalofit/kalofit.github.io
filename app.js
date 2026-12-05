@@ -726,7 +726,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v16</div>
+    <div class="muted tiny center">Kalo web · v17</div>
   </div>`;
 }
 
@@ -982,18 +982,43 @@ function loadZXing() {
     s.onload = res; s.onerror = () => rej(new Error('lib')); document.head.appendChild(s);
   });
 }
+// ---- reading accuracy: only accept codes whose check digit is right, and only after the same code was read several times ----
+function gtinOk(code) {
+  if (!/^\d+$/.test(code) || ![8, 12, 13, 14].includes(code.length)) return false;
+  const d = code.split('').map(Number), check = d.pop();
+  const sum = d.reverse().reduce((a, x, i) => a + x * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+function upcEtoA(e) { // 8-digit UPC-E → 12-digit UPC-A
+  if (!/^[01]\d{7}$/.test(e)) return null;
+  const [n, x1, x2, x3, x4, x5, x6, c] = e.split('');
+  const body = x6 <= '2' ? `${x1}${x2}${x6}0000${x3}${x4}${x5}` : x6 === '3' ? `${x1}${x2}${x3}00000${x4}${x5}` : x6 === '4' ? `${x1}${x2}${x3}${x4}00000${x5}` : `${x1}${x2}${x3}${x4}${x5}0000${x6}`;
+  return n + body + c;
+}
+const validCode = (code) => gtinOk(code) || (code.length === 8 && gtinOk(upcEtoA(code) || ''));
+function makeVoter(need) {
+  const hits = new Map();
+  return (code) => {
+    code = String(code || '').replace(/\D/g, '');
+    if (!validCode(code)) return null;
+    const n = (hits.get(code) || 0) + 1; hits.set(code, n);
+    return n >= need ? code : null;
+  };
+}
 async function openScanner(productOnly = false) {
   U.scanner = { productOnly }; U.sheet = null; render();
   const video = $('#scan-video'), msg = $('#scan-msg');
   let done = false;
-  const onCode = (code) => { if (done) return; done = true; closeScanner(); handleBarcode(code, productOnly); };
+  const onCode = (code) => { if (done) return; done = true; navigator.vibrate?.(60); closeScanner(); handleBarcode(code, productOnly); };
+  const cam = { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }, audio: false };
   try {
     if ('BarcodeDetector' in window) {
       const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia(cam);
       video.srcObject = stream; await video.play();
       let alive = true; scanStop = () => { alive = false; stream.getTracks().forEach((tr) => tr.stop()); };
-      const tick = async () => { if (!alive) return; try { const r = await det.detect(video); if (r[0]) return onCode(r[0].rawValue); } catch {} requestAnimationFrame(tick); };
+      const vote = makeVoter(3);
+      const tick = async () => { if (!alive) return; try { for (const b of await det.detect(video)) { const c = vote(b.rawValue); if (c) return onCode(c); } } catch {} requestAnimationFrame(tick); };
       tick();
     } else {
       await loadZXing();
@@ -1001,9 +1026,10 @@ async function openScanner(productOnly = false) {
       const hints = new Map();
       hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
       hints.set(Z.DecodeHintType.TRY_HARDER, true);
-      const reader = new Z.BrowserMultiFormatReader(hints, 300);
+      const reader = new Z.BrowserMultiFormatReader(hints, 120);
       scanStop = () => reader.reset();
-      await reader.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }, video, (res) => { if (res) onCode(res.getText()); });
+      const vote = makeVoter(2);
+      await reader.decodeFromConstraints(cam, video, (res) => { const c = res && vote(res.getText()); if (c) onCode(c); });
     }
   } catch (e) {
     if (msg) msg.innerHTML = `<span class="danger bold">${e.message === 'lib' ? t('Could not load the scanner (no internet?). Type the barcode number below.', 'לא ניתן לטעון את הסורק (אין אינטרנט?). הקלידו את מספר הברקוד למטה.')
@@ -1021,7 +1047,8 @@ async function handleBarcode(code, productOnly) {
   U.busy = null;
   if (found && productOnly) return alertBox(t(`Already known: “${found.name}” is in the food database, so you don't need to add it.`, `כבר מוכר: “${found.name}” נמצא במאגר, אין צורך להוסיף.`));
   if (found) { U.review = found; render(); LIVE.review(); return; }
-  dialog(t('New product 🆕', 'מוצר חדש 🆕'), `<p>${t(`Barcode ${code} isn't in the food database yet. Add it once and Kalo will recognize it every time you scan it. Photograph the nutrition label (ערכים תזונתיים) and AI fills it in, or type the values yourself.`, `ברקוד ${code} עוד לא במאגר. הוסיפו אותו פעם אחת ו-Kalo יזהה אותו בכל סריקה. צלמו את טבלת הערכים התזונתיים וה-AI ימלא, או הקלידו בעצמכם.`)}</p>`, [
+  dialog(t('New product 🆕', 'מוצר חדש 🆕'), `<div class="row" style="gap:8px;margin-bottom:8px">${field('', '', code, { id: 'nf-code', type: 'int' })}<button class="btn sm" style="width:auto" data-a="nfRetry" data-arg="${productOnly ? 1 : ''}">🔎</button></div>
+    <div class="muted tiny" style="margin:-2px 0 10px">${t('Check the number matches the one under the barcode — fix it and tap 🔎, or', 'בדקו שהמספר זהה למספר שמתחת לברקוד — תקנו ולחצו 🔎, או')} <button class="link small" data-a="nfRescan" data-arg="${productOnly ? 1 : ''}">${t('scan again', 'סרקו שוב')}</button></div><p>${t(`Barcode ${code} isn't in the food database yet. Add it once and Kalo will recognize it every time you scan it. Photograph the nutrition label (ערכים תזונתיים) and AI fills it in, or type the values yourself.`, `ברקוד ${code} עוד לא במאגר. הוסיפו אותו פעם אחת ו-Kalo יזהה אותו בכל סריקה. צלמו את טבלת הערכים התזונתיים וה-AI ימלא, או הקלידו בעצמכם.`)}</p>`, [
     { label: t('Enter manually', 'הזנה ידנית'), fn: () => { U.review = { name: '', calories: 0, protein: 0, carbs: 0, fat: 0, per100g: true, grams: 100, source: 'manual', barcode: code, productOnly, saveProduct: true }; } },
     { label: t('Photograph label', 'צילום תווית'), cls: 'accent', fn: () => startAiScan(true, true, code, productOnly) },
   ]);
@@ -1030,6 +1057,8 @@ async function handleBarcode(code, productOnly) {
 // ============================ actions ============================
 Object.assign(ACT, {
   noop() {},
+  nfRetry(po) { const c = ($('#nf-code')?.value || '').replace(/\D/g, ''); if (!c) return 'skip'; U.dialog = null; render(); handleBarcode(c, !!po); return 'skip'; },
+  nfRescan(po) { U.dialog = null; openScanner(!!po); return 'skip'; },
   tab(a) { U.tab = a; if (a === 'home') U.day = U.day || today(); },
   day(a) { U.day = a; },
   openAdd() { U.sheet = null; U.find = { q: '', online: null }; setTimeout(() => $('#find-q')?.focus(), 60); },
