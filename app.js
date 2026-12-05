@@ -514,7 +514,7 @@ function renderReview() {
     <div class="topbar"><button class="back" data-a="cancelReview">←</button><h2 class="grow">${r.productOnly ? t('New product', 'מוצר חדש') : r.source === 'manual' ? t('Add food', 'הוספת אוכל') : t('Check & save', 'בדיקה ושמירה')}</h2></div>
     ${r.preview ? `<img src="${r.preview}" style="width:100%;max-height:260px;object-fit:cover;border-radius:24px">` : ''}
     ${r.items?.length ? `<div class="card tight"><div class="over" style="margin-bottom:6px">${t('What the AI sees', 'מה ה-AI רואה')}</div>${r.items.map((i) => `<div class="small">• ${esc(i)}</div>`).join('')}
-      ${conf ? `<div class="tiny accent bold" style="margin-top:8px">${esc(conf)}</div>` : ''}${r.notes ? `<div class="tiny muted">${esc(r.notes)}</div>` : ''}</div>` : (r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : '')}
+      ${conf ? `<div class="tiny accent bold" style="margin-top:8px">${esc(conf)}</div>` : ''}<div class="tiny muted" style="margin-top:4px">${t('AI estimate — check the numbers before saving', 'הערכה של AI — בדקו את המספרים לפני השמירה')}</div>${r.notes ? `<div class="tiny muted">${esc(r.notes)}</div>` : ''}</div>` : (r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : '')}
     ${r.barcode ? `<div class="muted tiny">${t('Barcode', 'ברקוד')} ${esc(r.barcode)}</div>` : ''}
     ${field(t('Name', 'שם'), 'review.name', r.name, { type: 'text', ph: t('e.g. Shakshuka', 'למשל שקשוקה') })}
     ${per ? `<div class="over">${t('Values per 100 g', 'ערכים ל-100 גרם')}</div>` : ''}
@@ -772,9 +772,10 @@ function renderSettings() {
       <div class="muted small" style="margin-bottom:12px">${t('Your data lives only on this device. Save a backup file now and then (e.g. to iCloud Drive) so you never lose it.', 'הנתונים נשמרים רק במכשיר הזה. שמרו קובץ גיבוי מדי פעם (למשל ב-iCloud Drive) כדי לא לאבד אותם.')}</div>
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
-    <a class="link muted small" style="display:block;padding:10px 0" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a>
+    <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
+    <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v25</div>
+    <div class="muted tiny center">Kalo web · v26</div>
   </div>`;
 }
 
@@ -817,6 +818,8 @@ function renderOnboarding() {
         + `<div class="sun center"><div class="over">${t('Daily calories', 'קלוריות ביום')}</div><div class="big">${grouped(tg.calorieGoal)}</div></div>
         <div class="stats3">${st('🥩', t('Protein', 'חלבון'), tg.proteinG + 'g')}${st('🍞', t('Carbs', 'פחמ׳'), tg.carbsG + 'g')}${st('🥑', t('Fat', 'שומן'), tg.fatG + 'g')}</div>
         ${o.goal !== 'maintain' && diff > 0 ? `<div class="muted">${t(`${o.goal === 'lose' ? 'Losing' : 'Gaining'} ${fmt(num(o.rate), 2)} kg a week, you could reach ${fmt(num(o.goalWeight))} kg in about ${weeks} weeks. You've got this! 💛`, `${o.goal === 'lose' ? 'בירידה' : 'בעלייה'} של ${fmt(num(o.rate), 2)} ק״ג בשבוע, אפשר להגיע ל-${fmt(num(o.goalWeight))} ק״ג בתוך כ-${weeks} שבועות. את/ה בדרך הנכונה! 💛`)}</div>` : ''}`;
+      body += `<div class="muted tiny" style="margin-top:14px;line-height:1.6">⚕️ ${t('These numbers come from general formulas — they are not medical advice. Pregnant, under 18, a medical condition or a history of eating disorders? Check with a doctor or dietitian first.', 'המספרים מחושבים בנוסחאות כלליות ואינם ייעוץ רפואי. בהיריון, מתחת לגיל 18, עם מצב רפואי או היסטוריה של הפרעות אכילה? כדאי להתייעץ קודם עם רופא או דיאטנית.')}<br>
+        ${t('By continuing you agree to the', 'בהמשך אתם מסכימים ל')}<a class="link" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי השימוש')}</a> ${t('and the', 'ול')}<a class="link" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות הפרטיות')}</a>.</div>`;
       next = t('Start tracking 💪', 'מתחילים לעקוב 💪'); break;
     }
   }
@@ -1377,12 +1380,14 @@ Object.assign(ACT, {
     const o = U.ob;
     const bad = (m) => { toast(m); return 'skip'; };
     if (o.step === 1 && !o.name.trim()) return bad(t('What should we call you? 🙂', 'איך לקרוא לך? 🙂'));
-    if (o.step === 2 && !(num(o.age) >= 13 && num(o.age) <= 100)) return bad(t('Enter your age', 'הזינו גיל'));
+    if (o.step === 2 && num(o.age) > 0 && num(o.age) < 16) return bad(t('Kalo is for ages 16 and up 💛', 'Kalo מיועדת לגילאי 16 ומעלה 💛'));
+    if (o.step === 2 && !(num(o.age) >= 16 && num(o.age) <= 100)) return bad(t('Enter your age', 'הזינו גיל'));
     if (o.step === 3 && !(num(o.height) >= 120 && num(o.height) <= 230)) return bad(t('Enter your height in cm', 'הזינו גובה בס״מ'));
     if (o.step === 3 && !(num(o.weight) >= 30 && num(o.weight) <= 300)) return bad(t('Enter your weight in kg', 'הזינו משקל בק״ג'));
     if (o.step === 3 && !o.goalWeight) o.goalWeight = o.weight;
     if (o.step === 4 && !(num(o.goalWeight) >= 30 && num(o.goalWeight) <= 300)) return bad(t('Enter your goal weight', 'הזינו משקל יעד'));
-    if (o.step === 4 && o.goal !== 'maintain' && !(num(o.rate) >= 0.05 && num(o.rate) <= 1.5)) return bad(t('Pick a pace between 0.05 and 1.5 kg a week', 'בחרו קצב בין 0.05 ל-1.5 ק״ג בשבוע'));
+    if (o.step === 4 && o.goal !== 'maintain' && !(num(o.rate) >= 0.05 && num(o.rate) <= 1)) return bad(t('Pick a pace between 0.05 and 1 kg a week', 'בחרו קצב בין 0.05 ל-1 ק״ג בשבוע'));
+    if (o.step === 4 && o.goal === 'lose' && bmi(num(o.goalWeight), num(o.height)) < 18.5) return bad(t(`That goal is below a healthy weight for your height — the lowest healthy goal is about ${Math.ceil(18.5 * (num(o.height) / 100) ** 2)} kg`, `היעד הזה מתחת למשקל תקין לגובה שלך — היעד הנמוך ביותר שנחשב תקין הוא בערך ${Math.ceil(18.5 * (num(o.height) / 100) ** 2)} ק״ג`));
     if (o.step < 6) { o.step++; return; }
     const kg = num(o.weight), first = !D.profile;
     D.profile = { name: o.name.trim(), sex: o.sex, age: Math.round(num(o.age)), heightCm: Math.round(num(o.height)), startWeight: first ? kg : D.profile.startWeight, goalWeight: num(o.goalWeight), activity: o.activity, goal: o.goal,
