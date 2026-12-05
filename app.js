@@ -322,7 +322,7 @@ let lastScroll = {};
 function render() {
   applyLang(); applyTheme();
   const app = $('#app');
-  if (!D.profile || U.ob) { app.innerHTML = renderOnboarding(); $('#ov').innerHTML = renderOverlays(); hydrateImages(); return; }
+  if (!D.profile || U.ob) { app.innerHTML = renderOnboarding(); $('#ov').innerHTML = renderOverlays(); hydrateImages(); syncBack(); return; }
   const key = U.tab;
   const sc = window.scrollY;
   let html = '';
@@ -339,6 +339,7 @@ function render() {
   const sk = key + !!U.review + !!U.editor + !!U.common + !!U.find;
   if (lastScroll.key === sk) window.scrollTo(0, sc); else window.scrollTo(0, 0);
   lastScroll.key = sk;
+  syncBack();
 }
 
 function renderNav() {
@@ -726,7 +727,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v19</div>
+    <div class="muted tiny center">Kalo web · v20</div>
   </div>`;
 }
 
@@ -1673,6 +1674,41 @@ document.addEventListener('click', (e) => {
   const r = fn(el.dataset.arg, el);
   if (r instanceof Promise) r.then((v) => { if (v !== 'skip') render(); });
   else if (r !== 'skip') render();
+});
+// ---- Android back button: close whatever is on top instead of leaving the app ----
+// the top layer to close, as the action its own ← / close button runs
+function backAction() {
+  if (U.busy) return 'wait';
+  if (U.viewer) return 'closeViewer';
+  if (U.dialog) return 'dlgDismiss';
+  if (U.scanner) return 'closeScanner';
+  if (U.sheet) return 'closeSheet';
+  if (U.ob) return (U.ob.step > 0 || D.profile) ? 'obBack' : null;
+  if (!D.profile) return null;
+  if (U.common) return 'closeCommon';
+  if (U.review) return 'cancelReview';
+  if (U.find) return 'closeFind';
+  if (U.editor) return 'closeEditor';
+  if (U.tab !== 'home') return 'home';
+  return null;
+}
+ACT.home = () => { U.tab = 'home'; };
+let backSkip = false;
+// keep one extra history entry while there's something to go back from
+function syncBack() {
+  if (backSkip) return; // a history.back() of ours is still on its way
+  const want = !!backAction(), have = !!history.state?.kalo;
+  if (want && !have) history.pushState({ kalo: 1 }, '');
+  else if (!want && have) { backSkip = true; history.back(); }
+}
+addEventListener('popstate', () => {
+  if (backSkip) { backSkip = false; syncBack(); return; }
+  const a = backAction();
+  if (!a) return;
+  if (a === 'wait') { history.pushState({ kalo: 1 }, ''); return; }
+  const r = ACT[a]();
+  if (r instanceof Promise) r.then((v) => { if (v !== 'skip') render(); else syncBack(); });
+  else if (r !== 'skip') render(); else syncBack();
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
