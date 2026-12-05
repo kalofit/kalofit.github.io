@@ -726,7 +726,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v15</div>
+    <div class="muted tiny center">Kalo web · v16</div>
   </div>`;
 }
 
@@ -1367,7 +1367,7 @@ function findBody() {
         ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israel & worldwide', 'ישראל ועולם'), 'scanFood')}
         ${tile('📸', t('Snap meal', 'צילום ארוחה'), t('AI calories', 'קלוריות ב-AI'), 'snapMeal', true)}</div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px">
-        ${small('🖼️', t('Gallery', 'גלריה'), 'galleryMeal')}${small('🧾', t('Label', 'תווית'), 'labelPhoto')}${small('✍️', t('Manual', 'ידני'), 'manualFood')}${small('⭐', t('My food', 'מאכל שלי'), 'newCustom')}</div>
+        ${small('🖼️', t('Gallery', 'גלריה'), 'galleryMeal')}${small('🧾', t('Label', 'תווית'), 'labelPhoto')}${small('⚡', t('Quick add', 'הוספה מהירה'), 'manualFood')}${small('⭐', t('My food', 'מאכל שלי'), 'newCustom')}</div>
       ${sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה'))}
       ${recent.length ? recent.map(recentRow).join('') : `<div class="muted small" style="padding:6px 2px;overflow-wrap:anywhere">${t('Foods you log show up here, so you can add them again in one tap.', 'מאכלים שתתעדו יופיעו כאן, כדי להוסיף אותם שוב בלחיצה.')}</div>`}`;
   }
