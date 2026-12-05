@@ -35,12 +35,30 @@ const THEMES = [
   ['ice', 'Ice', 'קרח', '🧊', '#0D0F12', '#171A1F', '#21252C', '#2E333B', '#E8EEF5', '#FFFFFF', '#A9B8C9', '#F7F9FC', '#959DA8'],
 ].map(([id, en, h, emoji, bg, card, card2, line, accent, light, deep, text, muted]) => ({ id, en, he: h, emoji, bg, card, card2, line, accent, light, deep, text, muted }));
 
+// light / dark: follows the phone unless the user picks one in Settings
+const DARK_MQ = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => { const m = D.settings.mode || 'auto'; return m === 'auto' ? DARK_MQ.matches : m === 'dark'; };
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mix = (a, b, w) => '#' + hex(a).map((x, i) => Math.round(x * w + hex(b)[i] * (1 - w)).toString(16).padStart(2, '0')).join('');
+const lum = (c) => { const [r, g, b] = hex(c).map((x) => x / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 function applyTheme() {
   const p = THEMES.find((x) => x.id === D.settings.theme) || THEMES[0];
+  const dark = isDark();
+  let v;
+  if (dark) v = { ...p, on: p.bg, atext: p.accent, danger: '#FF6B5B', coral: '#FF8A65', mint: '#5EE6A8', sky: '#6CC6FF', lilac: '#B69CFF' };
+  else {
+    const pale = lum(p.accent) > 0.9; // near-white accents (Ice) need a dark accent on a light page
+    const accent = pale ? '#3B4452' : p.accent, light = pale ? '#5A6474' : p.light, deep = pale ? '#232932' : p.deep;
+    v = { bg: mix(accent, '#F7F6F2', 0.06), card: '#FFFFFF', card2: mix(accent, '#F1F0EC', 0.1), line: mix(accent, '#E2E0DA', 0.18), accent, light, deep,
+      text: '#1B1914', muted: '#6B675E', on: pale ? '#FFFFFF' : '#1B1914', atext: pale ? accent : mix(deep, '#000000', 0.62),
+      danger: '#D93A2B', coral: '#E0602D', mint: '#139A63', sky: '#1C80C4', lilac: '#6F4BD6' };
+  }
   const r = document.documentElement.style;
-  for (const k of ['bg', 'card', 'card2', 'line', 'accent', 'light', 'deep', 'text', 'muted']) r.setProperty('--' + k, p[k]);
-  $('meta[name=theme-color]').setAttribute('content', p.bg);
+  for (const k of ['bg', 'card', 'card2', 'line', 'accent', 'light', 'deep', 'text', 'muted', 'on', 'atext', 'danger', 'coral', 'mint', 'sky', 'lilac']) r.setProperty('--' + k, v[k]);
+  r.colorScheme = dark ? 'dark' : 'light';
+  $('meta[name=theme-color]').setAttribute('content', v.bg);
 }
+DARK_MQ.addEventListener?.('change', () => { if ((D.settings.mode || 'auto') === 'auto') render(); });
 function applyLang() {
   he = D.settings.lang === 'he';
   document.documentElement.lang = he ? 'he' : 'en';
@@ -75,7 +93,7 @@ const defaults = () => ({
   profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], startDate: null,
   settings: {
     lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'sun', provider: 'gemini',
-    geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5',
+    geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', mode: 'auto',
   },
 });
 let D = defaults();
@@ -238,7 +256,7 @@ function renderOverlays() {
   }
   if (U.busy) {
     h += `<div class="busy">${U.busy.img ? `<div class="scanimg"><img src="${U.busy.img}"><div class="line"></div></div>` : '<div class="spinner"></div>'}
-      <h2>${esc(U.busy.text)}</h2>${U.busy.img ? `<div class="muted small">${t('Identifying foods and portions', 'מזהה מאכלים וכמויות')}</div>` : ''}</div>`;
+      <h2>${esc(U.busy.text)}</h2>${U.busy.img ? `<div class="muted small">${t('Identifying foods and weights', 'מזהה מאכלים ומשקלים')}</div>` : ''}</div>`;
   }
   return h;
 }
@@ -259,7 +277,7 @@ function renderHome() {
   const days = []; for (let d = today(); d >= start && days.length < 400; d = addDays(d, -1)) days.push(d);
   const has = new Set(D.foods.map((f) => f.date));
   const strip = days.map((d) => `<button class="day ${d === day ? 'on' : ''}" data-a="day" data-arg="${d}"><div class="dw">${dayShort(d)}</div><div class="dn">${+d.slice(8)}</div>
-    <div class="dot" style="background:${has.has(d) ? (d === day ? 'var(--bg)' : 'var(--accent)') : 'transparent'}"></div></button>`).join('');
+    <div class="dot" style="background:${has.has(d) ? (d === day ? 'var(--on)' : 'var(--accent)') : 'transparent'}"></div></button>`).join('');
 
   const mood = kcal === 0 ? t("Let's fuel up! Log your first bite 🍳", 'בואו נתחיל! תעדו את הביס הראשון 🍳')
     : ratio < 0.5 ? t('Great start — keep it going! 🌱', 'התחלה מעולה — ממשיכים! 🌱')
@@ -278,7 +296,7 @@ function renderHome() {
         <div class="over">${left >= 0 ? t('Calories left', 'קלוריות שנותרו') : t('Over goal', 'מעל היעד')}</div>
         <div class="big">${grouped(Math.abs(left))}</div>
         <div class="soft small bold" style="margin-top:4px">${t(`${grouped(kcal)} eaten · ${grouped(p.calorieGoal)} goal`, `${grouped(kcal)} נאכלו · יעד ${grouped(p.calorieGoal)}`)}</div></div>
-        ${ring(ratio, 108, 'var(--bg)', 'color-mix(in srgb, var(--bg) 12%, transparent)', 12, `<span style="font-size:34px">${face}</span>`)}</div>
+        ${ring(ratio, 108, 'var(--on)', 'color-mix(in srgb, var(--on) 12%, transparent)', 12, `<span style="font-size:34px">${face}</span>`)}</div>
       <div class="mood" style="margin-top:12px">${mood}</div></div>
     <div class="macros">${macro(t('Protein', 'חלבון'), '🥩', sum('protein'), p.proteinG, 'var(--coral)')}${macro(t('Carbs', 'פחמ׳'), '🍞', sum('carbs'), p.carbsG, 'var(--sky)')}${macro(t('Fat', 'שומן'), '🥑', sum('fat'), p.fatG, 'var(--mint)')}</div>
     ${renderWeekly()}
@@ -338,6 +356,7 @@ function renderReview() {
     ${per ? `<div class="over">${t('Values per 100 g', 'ערכים ל-100 גרם')}</div>` : ''}
     <div class="row">${field(t('Calories', 'קלוריות'), 'review.calories', r.calories ? fmt(r.calories, 0) : '', { unit: t('kcal', 'קק״ל'), live: 'review' })}</div>
     <div class="row">${field(t('Protein', 'חלבון'), 'review.protein', r.protein ? fmt(r.protein) : '', { unit: 'g', live: 'review' })}${field(t('Carbs', 'פחמ׳'), 'review.carbs', r.carbs ? fmt(r.carbs) : '', { unit: 'g', live: 'review' })}${field(t('Fat', 'שומן'), 'review.fat', r.fat ? fmt(r.fat) : '', { unit: 'g', live: 'review' })}</div>
+    ${per ? '' : field(t('Weight of this amount', 'משקל הכמות הזו'), 'review.grams', r.grams ? fmt(num(r.grams), 0) : '', { unit: t('g', 'ג׳'), type: 'int', ph: t('e.g. 250', 'למשל 250') })}
     ${per ? `${field(r.productOnly ? t('Usual serving', 'מנה רגילה') : t('How much did you eat?', 'כמה אכלתם?'), 'review.grams', fmt(r.grams || 100, 0), { unit: t('g', 'ג׳'), live: 'review' })}
       ${r.productOnly ? '' : `<div class="card tight"><div class="row between"><span class="muted">${t('Total', 'סה״כ')}</span><span id="rv-total" class="accent xbold" style="font-size:20px"></span></div></div>`}` : ''}
     ${showSaveProduct && !r.productOnly ? `<label class="check"><input type="checkbox" data-bind="review.saveProduct" ${r.saveProduct ? 'checked' : ''}> ${t('Save to My products — recognize this barcode next time', 'שמירה במוצרים שלי — הברקוד יזוהה בפעם הבאה')}</label>` : ''}
@@ -493,7 +512,7 @@ function renderWeight() {
   return `<div class="sun"><div class="over">${t('Current weight', 'משקל נוכחי')}</div>
       <div class="row between" style="align-items:flex-end"><div><span class="big">${fmt(cur)}</span> <span class="bold" style="font-size:20px">${t('kg', 'ק״ג')}</span></div>
         <div class="xbold" style="font-size:20px">${Math.abs(change) < 0.05 ? '0' : (change > 0 ? '+' : '−') + fmt(Math.abs(change))} ${t('kg', 'ק״ג')} ${Math.abs(change) >= 0.05 && goodDir ? '🎉' : ''}</div></div>
-      <div class="bar" style="margin:14px 0 8px;height:10px;background:color-mix(in srgb, var(--bg) 14%, transparent)"><i style="width:${frac * 100}%;background:var(--bg)"></i></div>
+      <div class="bar" style="margin:14px 0 8px;height:10px;background:color-mix(in srgb, var(--on) 14%, transparent)"><i style="width:${frac * 100}%;background:var(--on)"></i></div>
       <div class="row between soft small bold"><span>${t('Start', 'התחלה')} ${fmt(p.startWeight)} ${t('kg', 'ק״ג')}</span><span>🎯 ${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</span></div>
       <button class="btn dark" style="margin-top:14px" data-a="logWeight">${t('Log weight', 'תיעוד משקל')}</button></div>
     <div class="stats3"><div class="stat"><div>🧮</div><div class="over">BMI</div><div class="v">${fmt(b)}</div><div class="small bold" style="color:${b >= 18.5 && b < 25 ? 'var(--mint)' : 'var(--deep)'}">${bmiLabel(b)}</div></div>
@@ -544,12 +563,13 @@ function renderSettings() {
   const p = D.profile, s = D.settings;
   const title = (e, x) => `<div class="row" style="margin-bottom:10px"><span style="font-size:18px">${e}</span><h2>${x}</h2></div>`;
   return `<div class="screen"><h1>${t('Settings', 'הגדרות')} ⚙️</h1>
-    <div class="sun" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--bg) 10%, transparent)">😎</div>
+    <div class="sun" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--on) 10%, transparent)">😎</div>
       <div class="grow"><h2>${esc(p.name)}</h2><div class="soft small">${p.sex === 'male' ? t('Male', 'זכר') : t('Female', 'נקבה')} · ${p.age} · ${p.heightCm} ${t('cm', 'ס״מ')} · ${actLabels()[p.activity][0]}</div>
       <div class="soft small">${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</div></div></div>
       <button class="btn dark sm" style="margin-top:12px" data-a="editProfile">✏️ ${t('Edit profile & recalculate', 'עריכת פרופיל וחישוב מחדש')}</button></div>
 
     <div class="card">${title('🎨', t('Color theme', 'ערכת צבעים'))}<div class="muted small" style="margin:-4px 0 12px">${t('Pick the look you like — it changes the whole app.', 'בחרו את המראה שאתם אוהבים — זה משנה את כל האפליקציה.')}</div>
+      <div class="row" style="margin-bottom:12px;flex-wrap:wrap">${[['auto', t('📱 Like my phone', '📱 לפי הטלפון')], ['light', t('☀️ Light', '☀️ בהיר')], ['dark', t('🌙 Dark', '🌙 כהה')]].map(([m, l]) => pill(l, (s.mode || 'auto') === m, 'mode', m)).join('')}</div>
       <div class="themes">${THEMES.map((th) => { const on = s.theme === th.id; return `<button class="sw" data-a="theme" data-arg="${th.id}" style="background:${th.bg};border-color:${on ? th.accent : th.line};border-width:${on ? 2.5 : 1}px">
         <div class="g" style="background:linear-gradient(135deg,${th.light},${th.accent},${th.deep});color:${th.bg}">${on ? '✓' : th.emoji}</div><div class="c" style="background:${th.card2}"></div>
         <div class="n" style="color:${on ? th.accent : th.text}">${he ? th.he : th.en}</div></button>`; }).join('')}</div></div>
@@ -588,7 +608,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v12</div>
+    <div class="muted tiny center">Kalo web · v14</div>
   </div>`;
 }
 
@@ -659,7 +679,7 @@ Be realistic about portion sizes using plates, cutlery, hands and packaging for 
 Israeli foods (hummus, shakshuka, schnitzel, pita, sabich, burekas, Bamba, Bissli, cottage, labane, etc.) are common.`;
 const MEAL_PROMPT = `Estimate the nutrition of everything edible in this photo.
 Return JSON exactly in this shape:
-{"name": "short meal name", "items": ["item - est. grams - kcal", ...], "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "confidence": "low|medium|high", "notes": "one short sentence"}
+{"name": "short meal name", "items": ["item - est. grams - kcal", ...], "total_g": number, "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "confidence": "low|medium|high", "notes": "one short sentence"}
 Values are for the whole portion shown. If there is no food in the photo, return {"error": "no food"}.`;
 const LABEL_PROMPT = `This is a product's nutrition label or packaging (often in Hebrew: אנרגיה = energy, חלבונים = protein, פחמימות = carbohydrates, שומנים = fat, ל-100 גרם = per 100 g).
 Read the values PER 100 g (or per 100 ml). Return JSON exactly in this shape:
@@ -685,7 +705,7 @@ async function analyzeImage(dataUrl, label) {
   if (j.error) throw new Error(t('No food detected in that photo.', 'לא זוהה אוכל בתמונה.'));
   return {
     name: j.name || (label ? '' : t('Meal', 'ארוחה')), calories: num(j.calories), protein: num(j.protein_g), carbs: num(j.carbs_g), fat: num(j.fat_g),
-    per100g: label, grams: num(j.serving_g) > 0 ? num(j.serving_g) : 100, items: Array.isArray(j.items) ? j.items : [], confidence: j.confidence, notes: j.notes, source: label ? 'label' : 'ai',
+    per100g: label, grams: label ? (num(j.serving_g) > 0 ? num(j.serving_g) : 100) : (num(j.total_g) || (Array.isArray(j.items) ? j.items.reduce((a, i) => a + num((String(i).match(/(\d+(?:\.\d+)?)\s*(?:g|gr|גרם|ג׳)\b/) || [])[1]), 0) : 0) || ''), items: Array.isArray(j.items) ? j.items : [], confidence: j.confidence, notes: j.notes, source: label ? 'label' : 'ai',
   };
 }
 async function gemini(b64, prompt, sys = SYSTEM) {
@@ -907,6 +927,7 @@ Object.assign(ACT, {
   async saveReview() {
     const r = U.review;
     if (!String(r.name || '').trim()) { toast(t('Add a name first ✏️', 'הוסיפו שם קודם ✏️')); return 'skip'; }
+    if (!r.productOnly && !(num(r.grams) > 0)) { toast(t('Add the weight in grams ⚖️', 'הוסיפו משקל בגרמים ⚖️')); return 'skip'; }
     const g = r.per100g ? num(r.grams, 100) / 100 : 1;
     if (r.barcode && (r.productOnly || r.saveProduct)) {
       D.products = D.products.filter((p) => p.barcode !== r.barcode);
@@ -917,9 +938,10 @@ Object.assign(ACT, {
     if (r.productOnly) { U.review = null; U.tab = 'settings'; save(); toast(t('Product saved 🏷️', 'המוצר נשמר 🏷️')); return; }
     let imageId = null;
     if (r.keepImage && r.preview) { imageId = 'm' + uid(); await putImg(imageId, r.preview); }
-    const base = { emoji: r.barcode ? '🏷️' : '🍽️', name: r.name.trim(), kcal: num(r.calories), protein: num(r.protein), carbs: num(r.carbs), fat: num(r.fat),
-      ...(r.per100g ? { unitG: r.barcode && num(r.grams) > 0 ? num(r.grams) : 0, unit: t('serving', 'מנה') } : { unitG: 100, portion: true }) };
-    D.foods.push(logEntry(base, r.per100g ? num(r.grams, 100) : 100, { imageId, source: r.source }));
+    const grams = num(r.grams, 100), m = r.per100g ? 1 : 100 / grams; // whole-amount values → per 100 g
+    const base = { emoji: r.barcode ? '🏷️' : '🍽️', name: r.name.trim(), kcal: num(r.calories) * m, protein: num(r.protein) * m, carbs: num(r.carbs) * m, fat: num(r.fat) * m,
+      unitG: r.per100g && r.barcode ? grams : 0, unit: t('serving', 'מנה') };
+    D.foods.push(logEntry(base, grams, { imageId, source: r.source }));
     U.review = null; U.find = null; U.tab = 'home'; save(); toast(t('Logged! 🎉', 'תועד! 🎉'));
   },
   delFood(id) {
@@ -984,6 +1006,7 @@ Object.assign(ACT, {
   },
   // settings
   theme(id) { D.settings.theme = id; save(); },
+  mode(m) { D.settings.mode = m; save(); },
   lang(l) { D.settings.lang = l; save(); },
   provider(p) { D.settings.provider = p; save(); },
   gmodel(m) { D.settings.geminiModel = m; save(); },
@@ -1117,7 +1140,7 @@ const allFoods = () => [...(D.customFoods || []), ...COMMON_FOODS];
 function commonList() {
   const q = (U.common.q || '').trim().toLowerCase();
   const shown = allFoods().filter((f) => (U.common.cat === 'all' || f.cat === U.common.cat || (U.common.cat === 'mine' && isMine(f))) && (!q || f.en.toLowerCase().includes(q) || f.he.toLowerCase().includes(q)));
-  const add = `<div class="card tight tap" data-a="newCustom" style="border-color:var(--accent)"><div class="row">
+  const add = `<div class="card tight tap" data-a="newCustom" style="border-color:var(--atext)"><div class="row">
     <div class="emoji">✍️</div><div class="grow"><div class="bold">${t('Add your own food', 'הוספת מאכל משלך')}</div>
     <div class="muted tiny">${t('Saved here for next time', 'נשמר כאן לפעם הבאה')}</div></div>
     <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`;
@@ -1138,10 +1161,9 @@ function renderCommon() {
 LIVE.common = () => { $('#common-list').innerHTML = commonList(); };
 
 let AMT = null; // {food, byUnit}
-// A food for the amount dialog: values per 100 g (or, when portion is true, per 1 portion = 100 "units")
-// { emoji, name, kcal, protein, carbs, fat, unitG, unit, portion }
-const portionWord = (n = 1) => (Math.abs(n - 1) < 0.01 ? t('portion', 'מנה') : t('portions', 'מנות'));
-const entryName = (f, g) => (f.portion ? (Math.abs(g - 100) < 0.01 ? f.name : `${f.name} (×${fmt(g / 100, 2)})`) : `${f.name} (${Math.round(g)}${t('g', 'ג׳')})`);
+// A food for the amount dialog: values per 100 g, plus an optional unit (egg, slice, serving) and its weight
+// { emoji, name, kcal, protein, carbs, fat, unitG, unit }
+const entryName = (f, g) => `${f.name} (${Math.round(g)}${t('g', 'ג׳')})`;
 function logEntry(food, g, extra = {}) {
   const e = { id: uid(), date: U.day, time: Date.now(), imageId: null, source: 'common', ...extra, base: food };
   return applyAmount(e, g);
@@ -1150,16 +1172,23 @@ function applyAmount(e, g) {
   const f = e.base, k = g / 100;
   return Object.assign(e, { grams: g, name: entryName(f, g), calories: Math.round(f.kcal * k), protein: f.protein * k, carbs: f.carbs * k, fat: f.fat * k });
 }
-// older entries have no base: what was logged becomes "1 portion"
-const baseOf = (e) => e.base || { emoji: e.source === 'barcode' || e.source === 'custom' ? '🏷️' : '🍽️', name: e.name, kcal: e.calories, protein: e.protein, carbs: e.carbs, fat: e.fat, unitG: 100, portion: true };
-const amountText = (e) => { const b = baseOf(e), g = e.base ? e.grams : 100; return b.portion ? `${fmt(g / 100, 2)} ${portionWord(g / 100)}` : `${Math.round(g)} ${t('g', 'ג׳')}`; };
+// older entries have no per-100 g base: read the grams from the name ("Chicken (150g)"), otherwise assume 100 g
+const GRAMS_RE = /\s*\((\d+(?:\.\d+)?)\s*(?:g|ג׳)\)\s*$/;
+const gramsOf = (e) => (e.base && !e.base.portion ? e.grams : num((e.name.match(GRAMS_RE) || [])[1]) || 100);
+function baseOf(e) {
+  if (e.base && !e.base.portion) return e.base;
+  const g = gramsOf(e), m = 100 / g;
+  return { emoji: e.base?.emoji || (e.source === 'barcode' || e.source === 'custom' ? '🏷️' : '🍽️'), name: (e.base?.name || e.name).replace(GRAMS_RE, ''),
+    kcal: e.calories * m, protein: e.protein * m, carbs: e.carbs * m, fat: e.fat * m, unitG: 0, unit: '' };
+}
+const amountText = (e) => `${Math.round(gramsOf(e))} ${t('g', 'ג׳')}`;
 function amountDialog(food, { grams = null, title, saveLabel, onSave, onDelete }) {
-  const unit = food.portion ? portionWord() : food.unit;
+  const unit = food.unit;
   const half = (g) => Math.abs((g / food.unitG) * 2 - Math.round((g / food.unitG) * 2)) < 0.01;
-  AMT = { food: { ...food, unit }, byUnit: !!food.portion || (food.unitG > 0 && (grams == null || half(grams))) };
+  AMT = { food: { ...food, unit }, byUnit: (food.unitG > 0 && (grams == null || half(grams))) };
   const start = grams ?? (food.unitG > 0 ? food.unitG : 100);
   const val = AMT.byUnit ? fmt(start / food.unitG, 2) : String(Math.round(start));
-  const toggle = !food.portion && food.unitG > 0 ? `<div class="row" style="margin-bottom:10px"><button class="pill ${AMT.byUnit ? 'on' : ''}" data-a="amtMode" data-arg="unit">${t('By ' + esc(unit), 'לפי ' + esc(unit))}</button><button class="pill ${AMT.byUnit ? '' : 'on'}" data-a="amtMode" data-arg="g">${t('By grams', 'לפי גרם')}</button></div>` : '';
+  const toggle = food.unitG > 0 ? `<div class="row" style="margin-bottom:10px"><button class="pill ${AMT.byUnit ? 'on' : ''}" data-a="amtMode" data-arg="unit">${t('By ' + esc(unit), 'לפי ' + esc(unit))}</button><button class="pill ${AMT.byUnit ? '' : 'on'}" data-a="amtMode" data-arg="g">${t('By grams', 'לפי גרם')}</button></div>` : '';
   dialog(title, `${toggle}
     <div class="field"><label id="amt-label">${t('How much?', 'כמה?')}</label><div class="box"><input id="amt-in" inputmode="decimal" data-live="amt" value="${val}"><span class="unit" id="amt-unit">${AMT.byUnit ? esc(unit) : t('g', 'ג׳')}</span></div></div>
     <div class="row" id="amt-quick" style="margin-top:10px">${amountQuick()}</div>
@@ -1187,7 +1216,7 @@ function recentFoods() {
   }
   return out;
 }
-const plusBtn = (a, arg) => `<button class="iconbtn" style="color:var(--accent);font-size:22px;font-weight:900" data-a="${a}" data-arg="${esc(arg)}">＋</button>`;
+const plusBtn = (a, arg) => `<button class="iconbtn" style="color:var(--atext);font-size:22px;font-weight:900" data-a="${a}" data-arg="${esc(arg)}">＋</button>`;
 const recentRow = (f) => `<div class="card tight tap" data-a="recentPick" data-arg="${f.id}"><div class="row">
   <div class="emoji">${baseOf(f).emoji || '🍽️'}</div><div class="grow" style="min-width:0"><div class="bold ellipsis">${esc(baseOf(f).name)}</div>
   <div class="muted tiny">${f.calories} ${t('kcal', 'קק״ל')} · ${esc(amountText(f))}</div></div>${plusBtn('quickAdd', f.id)}</div></div>`;
@@ -1200,19 +1229,23 @@ function findBody() {
   const recent = recentFoods();
   if (!q) {
     const tile = (ic, title, sub, a, main = false) => `<button class="tile ${main ? 'main' : ''}" data-a="${a}"><span class="ic">${ic}</span><span><b>${title}</b><br><span class="s">${sub}</span></span></button>`;
-    const small = (ic, label, a) => `<button class="tile" style="flex-direction:column;gap:6px;padding:12px 6px;text-align:center;justify-content:center" data-a="${a}"><span style="font-size:22px">${ic}</span><span class="tiny bold">${label}</span></button>`;
-    return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    const small = (ic, label, a) => `<button class="tile" style="flex-direction:column;gap:6px;padding:12px 4px;text-align:center;justify-content:center;min-width:0" data-a="${a}"><span style="font-size:22px">${ic}</span><span class="tiny bold" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span></button>`;
+    return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px">
         ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israel & worldwide', 'ישראל ועולם'), 'scanFood')}
         ${tile('📸', t('Snap meal', 'צילום ארוחה'), t('AI calories', 'קלוריות ב-AI'), 'snapMeal', true)}</div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px">
-        ${small('🥚', t('Common', 'נפוצים'), 'openCommon')}${small('🖼️', t('Gallery', 'גלריה'), 'galleryMeal')}${small('🧾', t('Label', 'תווית'), 'labelPhoto')}${small('✍️', t('Manual', 'ידני'), 'manualFood')}</div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px">
+        ${small('🖼️', t('Gallery', 'גלריה'), 'galleryMeal')}${small('🧾', t('Label', 'תווית'), 'labelPhoto')}${small('✍️', t('Manual', 'ידני'), 'manualFood')}${small('⭐', t('My food', 'מאכל שלי'), 'newCustom')}</div>
       ${sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה'))}
-      ${recent.length ? recent.map(recentRow).join('') : `<div class="muted small" style="padding:6px 2px">${t('Foods you log show up here, so you can add them again in one tap.', 'מאכלים שתתעדו יופיעו כאן, כדי להוסיף אותם שוב בלחיצה.')}</div>`}`;
+      ${recent.length ? recent.map(recentRow).join('') : `<div class="muted small" style="padding:6px 2px;overflow-wrap:anywhere">${t('Foods you log show up here, so you can add them again in one tap.', 'מאכלים שתתעדו יופיעו כאן, כדי להוסיף אותם שוב בלחיצה.')}</div>`}`;
   }
   const has = (x) => String(x || '').toLowerCase().includes(q);
+  const code = /^\d{8,14}$/.test(q) ? q : null;
+  const barcode = code ? sec('🏷️ ' + t('Barcode', 'ברקוד')) + `<div class="card tight tap" data-a="findBarcode" data-arg="${code}" style="border-color:var(--atext)"><div class="row">
+      <div class="emoji">🏷️</div><div class="grow" style="min-width:0"><div class="bold">${t('Look up barcode', 'חיפוש ברקוד')} ${code}</div>
+      <div class="muted tiny">${t('Kalo users, Open Food Facts & USDA — Israel and worldwide', 'משתמשי Kalo, Open Food Facts ו-USDA — ישראל ועולם')}</div></div>${plusBtn('findBarcode', code)}</div></div>` : '';
   const rec = recent.filter((f) => has(baseOf(f).name)).slice(0, 6);
   const foods = allFoods().filter((f) => has(f.en) || has(f.he)).slice(0, 25);
-  const prods = (D.products || []).filter((pr) => has(pr.name)).slice(0, 10);
+  const prods = (D.products || []).filter((pr) => has(pr.name) || (/^\d+$/.test(q) && String(pr.barcode).includes(q))).slice(0, 10);
   const on = U.find.online;
   const online = !on || on.q !== q ? `<div class="muted small" style="padding:6px 2px">🔎 ${t('Searching…', 'מחפש…')}</div>`
     : on.loading ? `<div class="muted small" style="padding:6px 2px">🔎 ${t('Searching…', 'מחפש…')}</div>`
@@ -1220,18 +1253,18 @@ function findBody() {
         <div class="emoji">🛒</div><div class="grow" style="min-width:0"><div class="bold ellipsis">${esc(x.name)}</div>
         <div class="muted tiny">${Math.round(x.kcal)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}${x.unitG ? ` · ${t('serving', 'מנה')} ${Math.round(x.unitG)} ${t('g', 'ג׳')}` : ''}</div></div>${plusBtn('pickOnline', i)}</div></div>`).join('')
     : `<div class="muted small" style="padding:6px 2px">${on.error ? t('Couldn’t search online right now.', 'החיפוש ברשת לא זמין כרגע.') : t('Nothing found online.', 'לא נמצא ברשת.')}</div>`;
-  return (rec.length ? sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה')) + rec.map(recentRow).join('') : '')
+  return barcode + (rec.length ? sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה')) + rec.map(recentRow).join('') : '')
     + (foods.length ? sec('🥚 ' + t('Foods', 'מאכלים')) + foods.map(foodHit).join('') : '')
     + (prods.length ? sec('🏷️ ' + t('My products', 'המוצרים שלי')) + prods.map((pr) => `<div class="card tight tap" data-a="pickProduct" data-arg="${esc(pr.barcode)}"><div class="row">
         <div class="emoji">🏷️</div><div class="grow" style="min-width:0"><div class="bold ellipsis">${esc(pr.name)}</div><div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}</div></div>${plusBtn('pickProduct', pr.barcode)}</div></div>`).join('') : '')
-    + sec('🌍 ' + t('Products online (Open Food Facts)', 'מוצרים ברשת (Open Food Facts)')) + online
+    + (code ? '' : sec('🌍 ' + t('Products online (Open Food Facts)', 'מוצרים ברשת (Open Food Facts)')) + online)
     + `<button class="btn ghost" style="margin-top:12px" data-a="manualNamed">✍️ ${t(`Add “${esc(U.find.q.trim())}” manually`, `הוספת ״${esc(U.find.q.trim())}״ ידנית`)}</button>`;
 }
 function renderFind() {
   const day = U.day === today() ? t('Today', 'היום') : dfmt(U.day, { weekday: 'long', day: 'numeric', month: 'short' });
   return `<div class="full" style="position:static"><div class="inner">
     <div class="topbar"><button class="back" data-a="closeFind">←</button><h2 class="grow">${t('Add food', 'הוספת אוכל')} <span class="muted small">· ${esc(day)}</span></h2></div>
-    <div class="field"><div class="box" style="border-color:var(--accent)"><span style="font-size:18px">🔍</span><input id="find-q" type="text" autocomplete="off" data-bind="find.q" data-live="find" placeholder="${t('Search for a food', 'חיפוש מאכל')}" value="${esc(U.find.q)}"></div></div>
+    <div class="field"><div class="box" style="border-color:var(--atext)"><span style="font-size:18px">🔍</span><input id="find-q" type="text" autocomplete="off" enterkeyhint="search" data-bind="find.q" data-live="find" placeholder="${t('Search a food or barcode', 'חיפוש מאכל או ברקוד')}" value="${esc(U.find.q)}"></div></div>
     <div id="find-body">${findBody()}</div></div></div>`;
 }
 const updateFind = () => { const el = $('#find-body'); if (el && U.find) el.innerHTML = findBody(); };
@@ -1240,7 +1273,7 @@ LIVE.find = () => {
   updateFind();
   clearTimeout(findTimer);
   const q = (U.find.q || '').trim().toLowerCase();
-  if (q.length >= 2) findTimer = setTimeout(() => searchOnline(q), 450);
+  if (q.length >= 2 && !/^\d+$/.test(q)) findTimer = setTimeout(() => searchOnline(q), 450);
 };
 async function searchOnline(q) {
   if (!U.find || (U.find.q || '').trim().toLowerCase() !== q) return;
@@ -1268,18 +1301,19 @@ async function searchOnline(q) {
 }
 Object.assign(ACT, {
   closeFind() { U.find = null; },
+  findBarcode(code) { handleBarcode(code, false); return 'skip'; },
   editFood(id) {
     const e = D.foods.find((x) => x.id == id); if (!e) return 'skip';
     const base = baseOf(e);
-    amountDialog(base, { grams: e.base ? e.grams : 100, title: `✏️ ${base.name}`, saveLabel: t('Save ✅', 'שמירה ✅'),
+    amountDialog(base, { grams: gramsOf(e), title: `✏️ ${base.name}`, saveLabel: t('Save ✅', 'שמירה ✅'),
       onSave: (g) => { e.base = base; applyAmount(e, g); save(); toast(t('Updated ✅', 'עודכן ✅')); },
       onDelete: () => { delImg(e.imageId); D.foods = D.foods.filter((x) => x !== e); save(); toast(t('Deleted', 'נמחק')); } });
     return 'skip';
   },
-  recentPick(id) { const e = D.foods.find((x) => x.id == id); if (e) addFoodDialog(baseOf(e), e.source, e.base ? e.grams : 100); return 'skip'; },
+  recentPick(id) { const e = D.foods.find((x) => x.id == id); if (e) addFoodDialog(baseOf(e), e.source, gramsOf(e)); return 'skip'; },
   quickAdd(id) {
     const e = D.foods.find((x) => x.id == id); if (!e) return 'skip';
-    D.foods.push(logEntry(baseOf(e), e.base ? e.grams : 100, { source: e.source }));
+    D.foods.push(logEntry(baseOf(e), gramsOf(e), { source: e.source }));
     U.find = null; U.tab = 'home'; save(); toast(t(`Added ${baseOf(e).name} 🎉`, `${baseOf(e).name} נוסף 🎉`));
   },
   pickOnline(i) { const x = U.find?.online?.items?.[+i]; if (x) addFoodDialog({ emoji: '🛒', ...x, unit: t('serving', 'מנה') }, 'barcode'); return 'skip'; },
@@ -1294,11 +1328,11 @@ function amountGrams() { const v = num($('#amt-in')?.value); return AMT.byUnit ?
 LIVE.amt = () => {
   const f = AMT.food, g = amountGrams(), k = g / 100;
   $('#amt-kcal').textContent = `${Math.round(f.kcal * k)} ${t('kcal', 'קק״ל')}`;
-  $('#amt-macros').textContent = `${f.portion ? `${fmt(g / 100, 2)} ${portionWord(g / 100)}` : `${Math.round(g)}${t('g', 'ג׳')}`} · ${t('P', 'ח')} ${Math.round(f.protein * k)} · ${t('C', 'פ')} ${Math.round(f.carbs * k)} · ${t('F', 'ש')} ${Math.round(f.fat * k)}`;
+  $('#amt-macros').textContent = `${Math.round(g)}${t('g', 'ג׳')} · ${t('P', 'ח')} ${Math.round(f.protein * k)} · ${t('C', 'פ')} ${Math.round(f.carbs * k)} · ${t('F', 'ש')} ${Math.round(f.fat * k)}`;
   $$('[data-a=amtQuick]').forEach((b) => b.classList.toggle('on', b.dataset.arg === $('#amt-in').value));
 };
 function amountQuick() {
-  return (AMT.food.portion ? ['0.5', '1', '1.5', '2'] : AMT.byUnit ? ['1', '2', '3', '4'] : ['50', '100', '150', '200']).map((v) => `<button class="pill" data-a="amtQuick" data-arg="${v}">${v}</button>`).join('');
+  return (AMT.byUnit ? ['1', '2', '3', '4'] : ['50', '100', '150', '200']).map((v) => `<button class="pill" data-a="amtQuick" data-arg="${v}">${v}</button>`).join('');
 }
 Object.assign(ACT, {
   openCommon() { U.sheet = null; U.common = { q: '', cat: 'all' }; },
