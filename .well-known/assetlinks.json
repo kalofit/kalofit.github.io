@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.kalofit.app",
+    "sha256_cert_fingerprints": ["12:86:E6:79:D2:11:97:49:89:AB:9E:D3:84:DF:8E:55:98:DD:3F:C1:FA:F5:8F:1A:16:C3:B7:F6:B6:9C:97:4C"]
+  }
+}]

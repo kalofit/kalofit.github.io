@@ -131,6 +131,14 @@ function cloudSplit() {
   for (const k of LOCAL_ONLY) delete st.settings[k];
   return { main: st, months };
 }
+// what the Android home-screen widget shows (it reads only this)
+function widgetSummary() {
+  const p = D.profile; if (!p) return null;
+  const day = today(), list = D.foods.filter((f) => f.date === day), sum = (k) => Math.round(list.reduce((a, f) => a + (f[k] || 0), 0));
+  const th = THEMES.find((x) => x.id === D.settings.theme) || THEMES.find((x) => x.id === 'ice');
+  return { date: day, kcal: sum('calories'), goal: p.calorieGoal, protein: sum('protein'), proteinG: p.proteinG, carbs: sum('carbs'), carbsG: p.carbsG, fat: sum('fat'), fatG: p.fatG,
+    streak: streak(), lang: D.settings.lang, accent: th.accent, name: p.name || '' };
+}
 function schedulePush() { if (CLOUD.user && D.cloudUid === CLOUD.user.uid) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 1200); } }
 async function push() {
   if (!fb || !CLOUD.user || D.cloudUid !== CLOUD.user.uid) return;
@@ -139,6 +147,8 @@ async function push() {
   let n = 0;
   for (const [m, arr] of Object.entries(months)) { const j = JSON.stringify(arr); if (next['m' + m] !== j) { b.set(fs.doc(db, 'users', uid, 'foods', m), { json: j }); next['m' + m] = j; n++; } }
   for (const k of Object.keys(next)) if (k[0] === 'm' && !months[k.slice(1)]) { b.delete(fs.doc(db, 'users', uid, 'foods', k.slice(1))); delete next[k]; n++; }
+  const wj = JSON.stringify(widgetSummary());
+  if (next.w !== wj) { b.set(fs.doc(db, 'users', uid, 'widget', 'today'), { json: wj }); next.w = wj; n++; }
   const mj = JSON.stringify(main);
   if (!n && next.main === mj) return;
   myRev = Date.now();
@@ -219,10 +229,21 @@ function accountCard() {
         <div class="grow"><div class="bold ellipsis">${esc(u.displayName || '')}</div><div class="muted tiny ellipsis">${esc(u.email || '')}</div></div></div>
        <div class="small" style="margin-top:10px">${{ synced: t('✅ Synced', '✅ מסונכרן'), syncing: t('🔄 Syncing…', '🔄 מסנכרן…'), error: t('⚠️ Couldn’t sync — will retry', '⚠️ הסנכרון נכשל — ננסה שוב'), off: '' }[CLOUD.status] || ''}</div>
        <div class="muted tiny" style="margin-top:4px">${t('Photos and AI keys stay on this device.', 'תמונות ומפתחות AI נשארים במכשיר הזה.')}</div>
+       ${/android/i.test(navigator.userAgent) ? `<button class="btn ghost" id="widget-btn" style="margin-top:12px" data-a="connectWidget">📱 ${t('Home-screen widget', 'ווידג׳ט למסך הבית')}</button>` : ''}
        <button class="link muted small" style="padding:10px 0 0" data-a="signOut">${t('Sign out', 'התנתקות')}</button>`;
   return `<div class="card" id="acct-card"><div class="row" style="margin-bottom:10px"><span style="font-size:18px">☁️</span><h2>${t('Account & backup', 'חשבון וגיבוי')}</h2></div>${inner}</div>`;
 }
 const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" style="background:#fff;border-radius:50%;padding:2px"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
+// a new day (or numbers changed elsewhere): refresh the widget's summary when Kalo is opened again
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedulePush(); });
+const WIDGET_PKG = 'com.kalofit.app', APK_URL = 'https://kalofit.github.io/Kalo.apk';
+ACT.connectWidget = () => {
+  const u = CLOUD.user; if (!u?.refreshToken) return 'skip';
+  push(); // make sure today's numbers are up there
+  // opens the Kalo Android app and hands it this account's sign-in; without the app, downloads it
+  location.href = `intent://connect#Intent;scheme=kalofit;package=${WIDGET_PKG};S.uid=${encodeURIComponent(u.uid)};S.rt=${encodeURIComponent(u.refreshToken)};S.browser_fallback_url=${encodeURIComponent(APK_URL)};end`;
+  return 'skip';
+};
 function refreshAccount() { const el = $('#acct-card'); if (el) el.outerHTML = accountCard(); }
 
 // ============================ nutrition ============================
@@ -727,7 +748,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v23</div>
+    <div class="muted tiny center">Kalo web · v24</div>
   </div>`;
 }
 
@@ -1676,7 +1697,8 @@ document.addEventListener('click', (e) => {
   else if (r !== 'skip') render();
 });
 function openShortcut(go) {
-  if (go === 'scan') openScanner(false);
+  if (go === 'widget') { U.tab = 'settings'; render(); setTimeout(() => $('#acct-card')?.scrollIntoView({ block: 'center' }), 300); }
+  else if (go === 'scan') openScanner(false);
   else if (go === 'find') { ACT.openAdd(); render(); }
   else if (go === 'weight') ACT.logWeight();
   // the camera can only open from a tap, so ask for one
