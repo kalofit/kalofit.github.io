@@ -201,6 +201,7 @@ async function onUser(user) {
     else if (c) lastPushed = c.pushed;
     await push();
     CLOUD.status = 'synced'; CLOUD.at = Date.now(); refreshAccount();
+    if (wantDelete) { wantDelete = false; ACT.deleteAccount(); render(); } // came from the "delete my account" web link
     // changes made on another device show up here
     unlisten = fb.fs.onSnapshot(fb.fs.doc(fb.db, 'users', user.uid), (snap) => {
       const rev = snap.exists() ? snap.data().rev || 0 : 0;
@@ -208,6 +209,29 @@ async function onUser(user) {
         pull().then((x) => x && applyCloud(x)).catch(() => {});
     });
   } catch (e) { console.error(e); CLOUD.status = 'error'; refreshAccount(); }
+}
+let wantDelete = false;
+async function deleteAccountNow() {
+  const { fs, db, au, auth } = fb, user = auth.currentUser; if (!user) return;
+  busy(t('Deleting your account…', 'מוחק את החשבון…'));
+  try {
+    clearTimeout(pushTimer); if (unlisten) { unlisten(); unlisten = null; }
+    const uid = user.uid, b = fs.writeBatch(db);
+    (await fs.getDocs(fs.collection(db, 'users', uid, 'foods'))).forEach((d) => b.delete(d.ref));
+    b.delete(fs.doc(db, 'users', uid, 'widget', 'today')); b.delete(fs.doc(db, 'users', uid));
+    await b.commit();
+    try { await au.deleteUser(user); }
+    catch (e) { // Google wants a fresh sign-in before an account can be deleted
+      if (!/requires-recent-login/.test(e.code || '')) throw e;
+      U.busy = null; render();
+      await au.reauthenticateWithPopup(user, new au.GoogleAuthProvider());
+      await au.deleteUser(user);
+    }
+    for (const k of await DB.keys()) await DB.del(k);
+    const keep = { lang: D.settings.lang, theme: D.settings.theme, mode: D.settings.mode }; D = defaults(); Object.assign(D.settings, keep);
+    imgCache.clear(); lastPushed = {}; U.ob = null; U.tab = 'home'; await DB.set('state', D);
+    U.busy = null; render(); toast(t('Your account was deleted', 'החשבון נמחק'));
+  } catch (e) { console.error(e); U.busy = null; render(); alertBox(t('Couldn’t delete the account: ', 'לא הצלחנו למחוק את החשבון: ') + (e.code || e.message)); }
 }
 async function signIn() {
   try {
@@ -230,20 +254,21 @@ function accountCard() {
        <div class="small" style="margin-top:10px">${{ synced: t('✅ Synced', '✅ מסונכרן'), syncing: t('🔄 Syncing…', '🔄 מסנכרן…'), error: t('⚠️ Couldn’t sync — will retry', '⚠️ הסנכרון נכשל — ננסה שוב'), off: '' }[CLOUD.status] || ''}</div>
        <div class="muted tiny" style="margin-top:4px">${t('Photos and AI keys stay on this device.', 'תמונות ומפתחות AI נשארים במכשיר הזה.')}</div>
        ${/android/i.test(navigator.userAgent) ? `<button class="btn ghost" id="widget-btn" style="margin-top:12px" data-a="connectWidget">📱 ${t('Home-screen widget', 'ווידג׳ט למסך הבית')}</button>` : ''}
-       <button class="link muted small" style="padding:10px 0 0" data-a="signOut">${t('Sign out', 'התנתקות')}</button>`;
+       <div class="row between" style="padding-top:10px"><button class="link muted small" data-a="signOut">${t('Sign out', 'התנתקות')}</button>
+       <button class="link danger small" data-a="deleteAccount">${t('Delete my account', 'מחיקת החשבון')}</button></div>`;
   return `<div class="card" id="acct-card"><div class="row" style="margin-bottom:10px"><span style="font-size:18px">☁️</span><h2>${t('Account & backup', 'חשבון וגיבוי')}</h2></div>${inner}</div>`;
 }
 const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" style="background:#fff;border-radius:50%;padding:2px"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 // a new day (or numbers changed elsewhere): refresh the widget's summary when Kalo is opened again
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedulePush(); });
 const WIDGET_PKG = 'com.kalofit.app', APK_URL = 'https://kalofit.github.io/Kalo.apk';
-ACT.connectWidget = () => {
+function connectWidgetNow() {
   const u = CLOUD.user; if (!u?.refreshToken) return 'skip';
   push(); // make sure today's numbers are up there
   // opens the Kalo Android app and hands it this account's sign-in; without the app, downloads it
   location.href = `intent://connect#Intent;scheme=kalofit;package=${WIDGET_PKG};S.uid=${encodeURIComponent(u.uid)};S.rt=${encodeURIComponent(u.refreshToken)};S.browser_fallback_url=${encodeURIComponent(APK_URL)};end`;
   return 'skip';
-};
+}
 function refreshAccount() { const el = $('#acct-card'); if (el) el.outerHTML = accountCard(); }
 
 // ============================ nutrition ============================
@@ -747,8 +772,9 @@ function renderSettings() {
       <div class="muted small" style="margin-bottom:12px">${t('Your data lives only on this device. Save a backup file now and then (e.g. to iCloud Drive) so you never lose it.', 'הנתונים נשמרים רק במכשיר הזה. שמרו קובץ גיבוי מדי פעם (למשל ב-iCloud Drive) כדי לא לאבד אותם.')}</div>
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
+    <a class="link muted small" style="display:block;padding:10px 0" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v24</div>
+    <div class="muted tiny center">Kalo web · v25</div>
   </div>`;
 }
 
@@ -1323,6 +1349,14 @@ Object.assign(ACT, {
       } }]);
     return 'skip';
   },
+  // deletes the account and everything Kalo keeps for it in the cloud, then this device's copy
+  connectWidget() { return connectWidgetNow(); },
+  deleteAccount() {
+    if (!CLOUD.user) return 'skip';
+    dialog(t('Delete your account?', 'למחוק את החשבון?'), `<p>${t('This permanently deletes your Kalo account and all its data — profile, food log, workouts, weights — from the cloud and from this device. It can’t be undone.', 'פעולה זו מוחקת לצמיתות את חשבון Kalo ואת כל הנתונים שלו — פרופיל, יומן אוכל, אימונים ומשקלים — מהענן ומהמכשיר הזה. אי אפשר לבטל.')}</p>`,
+      [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete forever', 'מחיקה לצמיתות'), cls: 'danger', fn: () => deleteAccountNow() }]);
+    return 'skip';
+  },
   resetAll() {
     dialog(t('Reset everything?', 'לאפס הכול?'), `<p>${t('This deletes your profile, food log, workouts, weights and progress photos from this device. It can’t be undone.', 'פעולה זו מוחקת את הפרופיל, יומן האוכל, האימונים, המשקלים ותמונות ההתקדמות מהמכשיר. אי אפשר לבטל.')}</p>`,
       [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete all', 'מחיקת הכול'), cls: 'danger', fn: async () => {
@@ -1777,6 +1811,6 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
   render();
   // long-press shortcuts on the app icon: ?go=scan|snap|find|weight
   const go = new URLSearchParams(location.search).get('go');
-  if (go) { history.replaceState(history.state, '', location.pathname); if (D.profile) openShortcut(go); }
+  if (go) { history.replaceState(history.state, '', location.pathname); if (go === 'delete') { wantDelete = true; if (D.profile) { U.tab = 'settings'; render(); } } else if (D.profile) openShortcut(go); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
