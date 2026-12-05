@@ -727,7 +727,7 @@ function renderSettings() {
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v20</div>
+    <div class="muted tiny center">Kalo web · v21</div>
   </div>`;
 }
 
@@ -1675,6 +1675,13 @@ document.addEventListener('click', (e) => {
   if (r instanceof Promise) r.then((v) => { if (v !== 'skip') render(); });
   else if (r !== 'skip') render();
 });
+function openShortcut(go) {
+  if (go === 'scan') openScanner(false);
+  else if (go === 'find') { ACT.openAdd(); render(); }
+  else if (go === 'weight') ACT.logWeight();
+  // the camera can only open from a tap, so ask for one
+  else if (go === 'snap') dialog(t('Snap your meal 📸', 'צילום ארוחה 📸'), '', [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('📸 Take photo', '📸 צלמו'), cls: 'accent', fn: () => ACT.snapMeal() }]);
+}
 // ---- Android back button: close whatever is on top instead of leaving the app ----
 // the top layer to close, as the action its own ← / close button runs
 function backAction() {
@@ -1746,5 +1753,8 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
   U.ob = D.profile ? null : undefined;
   if (!D.profile) U.ob = null;
   render();
+  // long-press shortcuts on the app icon: ?go=scan|snap|find|weight
+  const go = new URLSearchParams(location.search).get('go');
+  if (go) { history.replaceState(history.state, '', location.pathname); if (D.profile) openShortcut(go); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
