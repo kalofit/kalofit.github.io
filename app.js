@@ -92,8 +92,8 @@ const DB = {
 const defaults = () => ({
   profile: null, foods: [], weights: [], photos: [], products: [], customFoods: [], workouts: [], startDate: null, cloudUid: null, cloudRev: 0,
   settings: {
-    lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'ice', provider: 'gemini',
-    geminiKey: '', geminiModel: 'gemini-3.6-flash', claudeKey: '', claudeModel: 'claude-opus-5-5', mode: 'auto',
+    lang: /^(he|iw)/i.test(navigator.language || '') ? 'he' : 'en', theme: 'ice', provider: 'kalo',
+    mode: 'auto',
   },
 });
 let D = defaults();
@@ -120,7 +120,7 @@ async function fbInit() {
   if (fb) return fb;
   const [a, au, fs] = await Promise.all(['app', 'auth', 'firestore'].map((n) => import(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-${n}.js`)));
   const app = a.initializeApp(FB_CFG);
-  fb = { auth: au.getAuth(app), db: fs.getFirestore(app), au, fs };
+  fb = { app, auth: au.getAuth(app), db: fs.getFirestore(app), au, fs };
   au.onAuthStateChanged(fb.auth, onUser);
   return fb;
 }
@@ -252,7 +252,7 @@ function accountCard() {
     : `<div class="row" style="gap:12px">${u.photoURL ? `<img src="${esc(u.photoURL)}" referrerpolicy="no-referrer" style="width:44px;height:44px;border-radius:50%">` : '<div class="emoji">👤</div>'}
         <div class="grow"><div class="bold ellipsis">${esc(u.displayName || '')}</div><div class="muted tiny ellipsis">${esc(u.email || '')}</div></div></div>
        <div class="small" style="margin-top:10px">${{ synced: t('✅ Synced', '✅ מסונכרן'), syncing: t('🔄 Syncing…', '🔄 מסנכרן…'), error: t('⚠️ Couldn’t sync — will retry', '⚠️ הסנכרון נכשל — ננסה שוב'), off: '' }[CLOUD.status] || ''}</div>
-       <div class="muted tiny" style="margin-top:4px">${t('Photos and AI keys stay on this device.', 'תמונות ומפתחות AI נשארים במכשיר הזה.')}</div>
+       <div class="muted tiny" style="margin-top:4px">${t('Progress photos stay on this device.', 'תמונות ההתקדמות נשארות במכשיר הזה.')}</div>
        ${/android/i.test(navigator.userAgent) ? `<button class="btn ghost" id="widget-btn" style="margin-top:12px" data-a="connectWidget">📱 ${t('Home-screen widget', 'ווידג׳ט למסך הבית')}</button>` : ''}
        <div class="row between" style="padding-top:10px"><button class="link muted small" data-a="signOut">${t('Sign out', 'התנתקות')}</button>
        <button class="link danger small" data-a="deleteAccount">${t('Delete my account', 'מחיקת החשבון')}</button></div>`;
@@ -747,20 +747,7 @@ function renderSettings() {
       <button class="btn" data-a="saveTargets">${t('Save targets', 'שמירת יעדים')}</button></div></div>
 
     <div class="card">${title('🤖', t('AI food scanner', 'סורק אוכל AI'))}
-      <div class="row">${chip('Gemini', t('Free tier', 'חינמי'), s.provider === 'gemini', 'provider', 'gemini')}${chip('Claude', t('Paid, very accurate', 'בתשלום, מדויק מאוד'), s.provider === 'claude', 'provider', 'claude')}</div>
-      <div class="col" style="margin-top:12px">
-      ${s.provider === 'gemini' ? `<div class="muted small">${t('Get a free key at aistudio.google.com → Get API key, then paste it here. Stored only on this device. On Google’s free tier, photos you send may be used by Google to improve its products.', 'קבלו מפתח חינמי ב-aistudio.google.com ← Get API key והדביקו כאן. נשמר רק במכשיר הזה. במסלול החינמי גוגל עשויה להשתמש בתמונות לשיפור המוצרים שלה.')}</div>
-        <div class="field"><label>${t('Gemini API key', 'מפתח Gemini API')}</label><div class="box"><input id="key-gemini" type="password" autocomplete="off" value="${esc(s.geminiKey)}"></div></div>
-        <div class="over">${t('Model', 'מודל')}</div>
-        ${chip('Gemini 3.6 Flash', t('Best free option (default)', 'האפשרות החינמית הטובה ביותר'), s.geminiModel === 'gemini-3.6-flash', 'gmodel', 'gemini-3.6-flash')}
-        ${chip('Gemini 3.5 Flash-Lite', t('Faster, a bit less accurate', 'מהיר יותר, קצת פחות מדויק'), s.geminiModel === 'gemini-3.5-flash-lite', 'gmodel', 'gemini-3.5-flash-lite')}
-        <button class="btn" data-a="saveKey" data-arg="gemini">${t('Save key', 'שמירת מפתח')}</button>`
-    : `<div class="muted small">${t('Paste your Anthropic API key (console.anthropic.com → API keys). Pay-as-you-go. Stored only on this device.', 'הדביקו מפתח Anthropic API (console.anthropic.com ← API keys). תשלום לפי שימוש. נשמר רק במכשיר הזה.')}</div>
-        <div class="field"><label>${t('Anthropic API key', 'מפתח Anthropic API')}</label><div class="box"><input id="key-claude" type="password" autocomplete="off" value="${esc(s.claudeKey)}"></div></div>
-        <div class="over">${t('Model', 'מודל')}</div>
-        ${chip('Claude Opus 5.5', t('Most accurate · a few cents per scan', 'הכי מדויק · כמה סנטים לסריקה'), s.claudeModel === 'claude-opus-5-5', 'cmodel', 'claude-opus-5-5')}
-        ${chip('Claude Haiku 5.5', t('Much cheaper · well under 1 cent per scan', 'הרבה יותר זול · פחות מסנט לסריקה'), s.claudeModel === 'claude-haiku-5-5', 'cmodel', 'claude-haiku-5-5')}
-        <button class="btn" data-a="saveKey" data-arg="claude">${t('Save key', 'שמירת מפתח')}</button>`}</div></div>
+      <div class="muted small">${t('✨ Kalo AI is built in — free, nothing to set up. It has a shared daily limit; if it runs out, try again later. Photos are processed by Google Gemini and, on the free tier, may be used by Google to improve its products.', '✨ Kalo AI מובנה באפליקציה — חינמי, בלי שום הגדרה. יש מכסה יומית משותפת; אם היא נגמרת, נסו שוב מאוחר יותר. התמונות מעובדות ב-Google Gemini, ובמסלול החינמי גוגל עשויה להשתמש בהן לשיפור המוצרים שלה.')}</div></div>
 
     <div class="card">${title('🏷️', t('My products', 'המוצרים שלי'))}
       <div class="muted small" style="margin-bottom:12px">${t('Barcodes are looked up in Open Food Facts (Israel, then worldwide) and the USDA database of US products. Products it doesn’t know can be added here once — then every scan recognizes them.', 'ברקודים נבדקים ב-Open Food Facts (ישראל ואז כל העולם) ובמאגר USDA של מוצרים מארה״ב. מוצר שלא מוכר שם אפשר להוסיף כאן פעם אחת — ומאז כל סריקה תזהה אותו.')}</div>
@@ -775,7 +762,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v26</div>
+    <div class="muted tiny center">Kalo web · v27</div>
   </div>`;
 }
 
@@ -856,15 +843,13 @@ Read the values PER 100 g (or per 100 ml). Return JSON exactly in this shape:
 {"name": "product name", "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "serving_g": number or null, "confidence": "low|medium|high", "notes": "one short sentence"}
 If no label is readable, estimate from the visible product and set confidence to "low".`;
 const nameLang = () => (he ? ' Write the name, items and notes in Hebrew (numbers stay as digits).' : '');
-const aiName = () => (D.settings.provider === 'gemini' ? 'Gemini' : 'Claude');
-const aiKeyMissing = () => !(D.settings.provider === 'gemini' ? D.settings.geminiKey : D.settings.claudeKey);
 
 async function analyzeImage(dataUrl, label) {
   const b64 = dataUrl.split(',')[1];
   const prompt = (label ? LABEL_PROMPT : MEAL_PROMPT) + nameLang();
   let text;
   try {
-    text = D.settings.provider === 'gemini' ? await gemini(b64, prompt) : await claude(b64, prompt);
+    text = await kaloAI(b64, prompt);
   } catch (e) {
     if (e instanceof TypeError) throw new Error(t('No internet connection — the AI scan needs internet.', 'אין חיבור לאינטרנט — סריקת AI צריכה אינטרנט.'));
     throw e;
@@ -878,48 +863,35 @@ async function analyzeImage(dataUrl, label) {
     per100g: label, grams: label ? (num(j.serving_g) > 0 ? num(j.serving_g) : 100) : (num(j.total_g) || (Array.isArray(j.items) ? j.items.reduce((a, i) => a + num((String(i).match(/(\d+(?:\.\d+)?)\s*(?:g|gr|גרם|ג׳)\b/) || [])[1]), 0) : 0) || ''), items: Array.isArray(j.items) ? j.items : [], confidence: j.confidence, notes: j.notes, source: label ? 'label' : 'ai',
   };
 }
-async function gemini(b64, prompt, sys = SYSTEM) {
-  const key = D.settings.geminiKey;
-  const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, { text: sys + '\n\n' + prompt }] }] });
-  const models = [...new Set([D.settings.geminiModel, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
-  let last = '';
-  for (const m of models) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body });
-    const txt = await r.text();
-    if (r.status === 404) { last = `model ${m} not found`; continue; }
-    if (!r.ok) {
-      let msg = `HTTP ${r.status}`; try { msg = JSON.parse(txt).error.message || msg; } catch {}
-      if (/API key/i.test(msg)) throw new Error(t('Your Gemini API key was rejected. Check it in Settings.', 'מפתח ה-API של Gemini נדחה. בדקו אותו בהגדרות.'));
-      if (r.status === 429) throw new Error(t("Gemini's free limit is used up for now. Try again in a minute, or later today.", 'המכסה החינמית של Gemini נגמרה כרגע. נסו שוב בעוד דקה או מאוחר יותר היום.'));
-      throw new Error(t('Gemini error: ', 'שגיאת Gemini: ') + msg);
-    }
-    const parts = JSON.parse(txt).candidates?.[0]?.content?.parts;
-    if (!parts) throw new Error(t("Gemini didn't return an answer for this photo. Try another photo.", 'Gemini לא החזיר תשובה לתמונה הזו. נסו תמונה אחרת.'));
-    return parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
-  }
-  throw new Error(t(`No Gemini model was available (${last}). Pick another model in Settings.`, `אין מודל Gemini זמין (${last}). בחרו מודל אחר בהגדרות.`));
+// ---- Kalo AI: Gemini through Kalo's own Firebase project (Firebase AI Logic) — no key needed from users ----
+// App Check (reCAPTCHA Enterprise) proves requests come from Kalo itself, so nobody else can use up the quota.
+const RECAPTCHA_KEY = '6Ld920AuAAAAAK1CjiwN9RDCTmfHPkcEQ7xi3ttW';
+let kaloModel = null;
+async function kaloAIModel() {
+  if (kaloModel) return kaloModel;
+  await fbInit();
+  const [ac, ai] = await Promise.all(['app-check', 'ai'].map((n) => import(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-${n}.js`)));
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; // local testing only
+  ac.initializeAppCheck(fb.app, { provider: new ac.ReCaptchaEnterpriseProvider(RECAPTCHA_KEY), isTokenAutoRefreshEnabled: true });
+  const a = ai.getAI(fb.app, { backend: new ai.GoogleAIBackend() });
+  kaloModel = (m) => ai.getGenerativeModel(a, { model: m });
+  return kaloModel;
 }
-async function claude(b64, prompt, sys = SYSTEM) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': D.settings.claudeKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({
-      model: D.settings.claudeModel, max_tokens: 16000, output_config: { effort: 'medium' }, system: sys,
-      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }],
-    }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const msg = j.error?.message || `HTTP ${r.status}`;
-    if (r.status === 401) throw new Error(t('Your Anthropic API key was rejected. Check it in Settings.', 'מפתח ה-API של Anthropic נדחה. בדקו אותו בהגדרות.'));
-    throw new Error('Claude: ' + msg);
+async function kaloAI(b64, prompt, sys = SYSTEM) {
+  const model = await kaloAIModel();
+  let last = null;
+  for (const m of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) { // Flash-Lite is fast on the free tier; Flash has its own daily allowance
+    try {
+      const r = await Promise.race([model(m).generateContent([{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, sys + '\n\n' + prompt]), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 60000))]);
+      return r.response.text();
+    } catch (e) { last = e; if (!/429|quota|exhausted|404|not found/i.test(String(e?.message))) break; }
   }
-  if (j.stop_reason === 'refusal') throw new Error(t('The AI declined to analyze this photo. Try another photo or add it manually.', 'ה-AI סירב לנתח את התמונה. נסו תמונה אחרת או הוסיפו ידנית.'));
-  return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const msg = String(last?.message || '');
+  if (!navigator.onLine) throw new TypeError('offline');
+  if (/429|quota|exhausted/i.test(msg)) throw new Error(t("Kalo AI reached today's free limit. Try again later, or add the food by search or barcode.", 'Kalo AI הגיע למכסה החינמית של היום. נסו שוב מאוחר יותר, או הוסיפו את האוכל בחיפוש או בברקוד.'));
+  throw new Error(t('AI error: ', 'שגיאת AI: ') + msg);
 }
-
 function startAiScan(camera, label, barcode = null, productOnly = false) {
-  if (aiKeyMissing()) return alertBox(t(`Add your ${aiName()} API key in Settings → AI food scanner to use photo scanning.`, `הוסיפו מפתח ${aiName()} API בהגדרות ← סורק אוכל AI כדי לסרוק תמונות.`));
   pickImage(camera, async (file) => {
     try {
       busy(t('Getting the photo ready…', 'מכין את התמונה…'));
@@ -1307,13 +1279,6 @@ Object.assign(ACT, {
   theme(id) { D.settings.theme = id; save(); },
   mode(m) { D.settings.mode = m; save(); },
   lang(l) { D.settings.lang = l; save(); },
-  provider(p) { D.settings.provider = p; save(); },
-  gmodel(m) { D.settings.geminiModel = m; save(); },
-  cmodel(m) { D.settings.claudeModel = m; save(); },
-  saveKey(which) {
-    if (which === 'gemini') D.settings.geminiKey = $('#key-gemini').value.trim(); else D.settings.claudeKey = $('#key-claude').value.trim();
-    save(); toast(t(`${which === 'gemini' ? 'Gemini' : 'Claude'} key saved ✅`, `מפתח ${which === 'gemini' ? 'Gemini' : 'Claude'} נשמר ✅`));
-  },
   saveTargets() {
     const p = D.profile, gi = (id, d) => Math.round(num($(id).value, d)) || d;
     Object.assign(p, { calorieGoal: gi('#tg-kcal', p.calorieGoal), proteinG: gi('#tg-p', p.proteinG), carbsG: gi('#tg-c', p.carbsG), fatG: gi('#tg-f', p.fatG) });
@@ -1505,7 +1470,7 @@ function baseOf(e) {
     kcal: e.calories * m, protein: e.protein * m, carbs: e.carbs * m, fat: e.fat * m, unitG: 0, unit: '' };
 }
 const amountText = (e) => `${Math.round(gramsOf(e))} ${t('g', 'ג׳')}`;
-function amountDialog(food, { grams = null, title, saveLabel, onSave, onDelete }) {
+function amountDialog(food, { grams = null, title, saveLabel, onSave, onDelete, onEdit }) {
   const unit = food.unit;
   const half = (g) => Math.abs((g / food.unitG) * 2 - Math.round((g / food.unitG) * 2)) < 0.01;
   AMT = { food: { ...food, unit }, byUnit: (food.unitG > 0 && (grams == null || half(grams))) };
@@ -1517,9 +1482,32 @@ function amountDialog(food, { grams = null, title, saveLabel, onSave, onDelete }
     <div class="row" id="amt-quick" style="margin-top:10px">${amountQuick()}</div>
     <div class="card tight" style="margin-top:12px;background:var(--card2)"><div id="amt-kcal" class="accent" style="font-size:24px;font-weight:900"></div><div id="amt-macros" class="muted small"></div></div>`,
     [...(onDelete ? [{ label: t('Delete', 'מחיקה'), cls: 'danger', fn: onDelete }] : []),
+     ...(onEdit ? [{ label: t('✏️ Fix values', '✏️ תיקון ערכים'), fn: onEdit }] : []),
      { label: t('Cancel', 'ביטול'), fn: () => {} },
      { label: saveLabel, cls: 'accent', fn: () => { const g = AMT.gramsAtClose; if (g > 0) onSave(g); } }]);
   LIVE.amt();
+}
+// fix a logged food: name and the numbers for the amount that was eaten (e.g. protein typed into carbs)
+function editValues(e) {
+  const g0 = Math.round(gramsOf(e)), b = baseOf(e), v = (x) => fmt(Math.round(x * 10) / 10, 1);
+  const inp = (id, label, val, unit, mode = 'decimal') => `<div class="field"><label>${label}</label><div class="box"><input id="${id}" inputmode="${mode}" value="${esc(val)}">${unit ? `<span class="unit">${unit}</span>` : ''}</div></div>`;
+  const g = t('g', 'ג׳');
+  dialog(`✏️ ${t('Fix values', 'תיקון ערכים')}`, `<div class="col" style="gap:10px">
+    ${inp('ev-name', t('Name', 'שם'), b.name, '', 'text')}
+    ${inp('ev-g', t('Amount eaten', 'כמות שנאכלה'), String(g0), g, 'numeric')}
+    <div class="over">${t('For this amount', 'עבור הכמות הזאת')}</div>
+    ${inp('ev-kcal', t('Calories', 'קלוריות'), String(e.calories), t('kcal', 'קק״ל'), 'numeric')}
+    <div class="row" style="gap:8px">${inp('ev-p', t('Protein', 'חלבון'), v(e.protein), g)}${inp('ev-c', t('Carbs', 'פחמ׳'), v(e.carbs), g)}${inp('ev-f', t('Fat', 'שומן'), v(e.fat), g)}</div>
+  </div>`, [
+    { label: t('Cancel', 'ביטול'), fn: () => {} },
+    { label: t('Save ✅', 'שמירה ✅'), cls: 'accent', fn: () => {
+      const val = (id) => ($('#' + id)?.value || '').trim();
+      const grams = num(val('ev-g')), kcal = num(val('ev-kcal')), name = val('ev-name') || b.name;
+      if (!(grams > 0) || !(kcal >= 0) || val('ev-kcal') === '') { toast(t('Enter the amount and the calories', 'הזינו כמות וקלוריות')); return; }
+      const m = 100 / grams;
+      e.base = { ...b, name, kcal: kcal * m, protein: num(val('ev-p')) * m, carbs: num(val('ev-c')) * m, fat: num(val('ev-f')) * m };
+      applyAmount(e, grams); save(); toast(t('Updated ✅', 'עודכן ✅'));
+    } }]);
 }
 function addFoodDialog(food, source, grams = null) {
   amountDialog(food, { grams, title: `${food.emoji || '🍽️'} ${food.name}`, saveLabel: t('Add ✅', 'הוספה ✅'), onSave: (g) => {
@@ -1630,7 +1618,8 @@ Object.assign(ACT, {
     const base = baseOf(e);
     amountDialog(base, { grams: gramsOf(e), title: `✏️ ${base.name}`, saveLabel: t('Save ✅', 'שמירה ✅'),
       onSave: (g) => { e.base = base; applyAmount(e, g); save(); toast(t('Updated ✅', 'עודכן ✅')); },
-      onDelete: () => { delImg(e.imageId); D.foods = D.foods.filter((x) => x !== e); save(); toast(t('Deleted', 'נמחק')); } });
+      onDelete: () => { delImg(e.imageId); D.foods = D.foods.filter((x) => x !== e); save(); toast(t('Deleted', 'נמחק')); },
+      onEdit: () => setTimeout(() => editValues(e), 0) });
     return 'skip';
   },
   recentPick(id) { const e = D.foods.find((x) => x.id == id); if (e) addFoodDialog(baseOf(e), e.source, gramsOf(e)); return 'skip'; },
@@ -1811,6 +1800,7 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
   } catch (e) {
     console.error(e);
   }
+  D.settings.provider = 'kalo'; delete D.settings.geminiKey; delete D.settings.claudeKey; // only the built-in Kalo AI now
   U.ob = D.profile ? null : undefined;
   if (!D.profile) U.ob = null;
   render();

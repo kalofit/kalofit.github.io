@@ -37,12 +37,12 @@
       <li>מ-Google מתקבלים השם, כתובת האימייל ותמונת הפרופיל שלכם, רק כדי לזהות את החשבון.</li>
       <li>הפרופיל (שם, מין, גיל, גובה, משקל ויעדים), יומן האוכל, האימונים והמשקלים נשמרים בענן ב-Google Firebase, כדי לגבות אותם ולסנכרן בין מכשירים.</li>
       <li>הגישה לנתונים בענן מוגבלת לחשבון שלכם בלבד. מפעיל האפליקציה, כמנהל מסד הנתונים, יכול מבחינה טכנית לגשת אליהם, אבל לא עושה בהם שימוש מעבר להפעלת השירות.</li>
-      <li>תמונות התקדמות ומפתחות API נשארים רק במכשיר ולא עולים לענן.</li>
+      <li>תמונות התקדמות נשארות רק במכשיר ולא עולות לענן.</li>
     </ul>
 
     <h2>שירותים חיצוניים</h2>
     <ul>
-      <li><b>זיהוי אוכל בתמונה:</b> כשמצלמים ארוחה או תווית, התמונה נשלחת ישירות לספק ה-AI שבחרתם (Google Gemini או Anthropic Claude) עם המפתח שלכם, וחלה עליה מדיניות הפרטיות של אותו ספק.</li>
+      <li><b>זיהוי אוכל בתמונה (Kalo AI):</b> כשמצלמים ארוחה או תווית, התמונה נשלחת ל-Google Gemini דרך Google Firebase לצורך הזיהוי בלבד, ו-Kalo לא שומרת אותה. השירות פועל במסלול החינמי של Google, ולכן Google עשויה להשתמש בתמונות ובתשובות כדי לשפר את המוצרים שלה. אל תצלמו אנשים או פרטים אישיים. כדי למנוע שימוש לרעה, Google reCAPTCHA (Firebase App Check) בודקת שהבקשות מגיעות מ-Kalo.</li>
       <li><b>ברקודים וחיפוש מזון:</b> מספר הברקוד או מילות החיפוש נשלחים ל-Open Food Facts כדי למצוא את המוצר.</li>
       <li><b>מוצרים חדשים:</b> כשמוסיפים מוצר שלא נמצא, שם המוצר והערכים התזונתיים שלו (בלי פרטים אישיים) עשויים להישמר ברשימת מוצרים משותפת, כדי שגם אחרים יוכלו לסרוק אותו.</li>
       <li><b>ווידג׳ט אנדרואיד:</b> אפליקציית Kalo לאנדרואיד שומרת בטלפון אסימון התחברות, כדי לקרוא מהענן סיכום של היום (קלוריות וערכים תזונתיים) ולהציג אותו במסך הבית.</li>
@@ -80,12 +80,12 @@
       <li>We receive your name, email address and profile picture from Google, only to identify your account.</li>
       <li>Your profile (name, sex, age, height, weight and goals), food log, workouts and weights are stored in Google Firebase so they are backed up and synced between your devices.</li>
       <li>Access to your cloud data is limited to your own account. As the database administrator, the operator of the app can technically access it, but does not use it for anything other than running the service.</li>
-      <li>Progress photos and API keys stay on your device and are never uploaded.</li>
+      <li>Progress photos stay on your device and are never uploaded.</li>
     </ul>
 
     <h2>Third-party services</h2>
     <ul>
-      <li><b>Food photo recognition:</b> when you photograph a meal or a label, the photo is sent directly to the AI provider you chose (Google Gemini or Anthropic Claude) using your own key, and that provider's privacy policy applies.</li>
+      <li><b>Food photo recognition (Kalo AI):</b> when you photograph a meal or a label, the photo is sent to Google Gemini through Google Firebase only to recognize the food, and Kalo doesn't keep it. The service runs on Google's free tier, so Google may use the photos and answers to improve its products. Don't photograph people or personal details. To prevent abuse, Google reCAPTCHA (Firebase App Check) checks that requests come from Kalo.</li>
       <li><b>Barcodes and food search:</b> the barcode number or your search words are sent to Open Food Facts to find the product.</li>
       <li><b>New products:</b> when you add a product that wasn't found, its name and nutrition values (no personal details) may be saved in a shared product list so others can scan it too.</li>
       <li><b>Android widget:</b> the Kalo Android app stores a sign-in token on your phone to read today's summary (calories and nutrients) from the cloud and show it on your home screen.</li>
