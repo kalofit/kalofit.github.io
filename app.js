@@ -327,11 +327,11 @@ const ACT = {}; // click actions:  data-a="name" data-arg="..."
 const LIVE = {}; // live input handlers: data-live="name"
 
 // ============================ small components ============================
-const ring = (frac, size, color, track, stroke, inner) => {
+const ring = (frac, size, color, track, stroke, inner, key = '', label = '') => {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, f = clamp(frac, 0, 1);
-  return `<div style="position:relative;width:${size}px;height:${size}px;flex:none">
+  return `<div style="position:relative;width:${size}px;height:${size}px;flex:none"${label ? ` role="img" aria-label="${esc(label)}"` : ''}>
     <svg width="${size}" height="${size}" style="transform:rotate(-90deg)"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${track}" stroke-width="${stroke}"/>
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - f)}" style="transition:stroke-dashoffset .6s"/></svg>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - f)}"${key ? ` data-ring="${key}"` : ''}/></svg>
     <div style="position:absolute;inset:0;display:grid;place-items:center">${inner}</div></div>`;
 };
 const field = (label, bind, val, { unit = '', type = 'decimal', ph = '', id = '', live = '', area = false } = {}) => {
@@ -353,8 +353,8 @@ const ICON = {
 let toastTimer = 0;
 function toast(msg) {
   $('.toast')?.remove(); clearTimeout(toastTimer);
-  const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
-  toastTimer = setTimeout(() => el.remove(), 1800);
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = msg; document.body.appendChild(el);
+  toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 250); }, 1800);
 }
 function dialog(title, body, actions) { U.dialog = { title, body, actions }; render(); }
 function alertBox(msg, title = t('Heads up 👀', 'רגע 👀')) {
@@ -386,19 +386,72 @@ function render() {
   else {
     html = { home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings }[U.tab]() + renderNav();
   }
+  const deep = !!(U.review || U.editor || U.common || U.find);
+  const sk = key + !!U.review + !!U.editor + !!U.common + !!U.find;
+  // screen change: the old screen leaves (a picture of it) while the new one comes in
+  let kind = '';
+  if (lastScroll.key && lastScroll.key !== sk) {
+    kind = deep && !lastScroll.deep ? 'push' : !deep && lastScroll.deep ? 'pop'
+      : !deep && lastScroll.tab && lastScroll.tab !== key ? (TABS.indexOf(key) > TABS.indexOf(lastScroll.tab) ? 'next' : 'prev') : 'fade';
+    if (!REDUCED.matches) ghost(kind);
+  }
   app.innerHTML = html;
   renderOv();
   hydrateImages();
-  const deep = !!(U.review || U.editor || U.common || U.find);
-  const sk = key + !!U.review + !!U.editor + !!U.common + !!U.find;
   if (lastScroll.key === sk) window.scrollTo(0, sc);
   else {
     window.scrollTo(0, 0);
-    // small screen-change animation: full pages slide in, tabs (and going back) fade up
-    if (lastScroll.key) app.firstElementChild?.classList.add(deep && !lastScroll.deep ? 'v-in' : 'v-fade');
+    if (kind) app.firstElementChild?.classList.add('vt-' + kind);
   }
-  lastScroll.key = sk; lastScroll.deep = deep;
+  lastScroll.key = sk; lastScroll.deep = deep; if (!deep) lastScroll.tab = key;
+  tween();
   syncBack();
+}
+
+const TABS = ['home', 'workouts', 'progress', 'settings'];
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+// a still copy of the screen that is leaving, animated away on top of / under the new one
+function ghost(kind) {
+  const old = $('#app')?.firstElementChild; if (!old) return;
+  $$('.leaver').forEach((g) => g.remove());
+  const w = document.createElement('div'); w.className = 'leaver g-' + kind; w.setAttribute('aria-hidden', 'true'); w.inert = true;
+  const inner = document.createElement('div'); inner.className = 'leaver-in'; inner.style.transform = `translateY(${-window.scrollY}px)`;
+  inner.appendChild(old.cloneNode(true)); w.appendChild(inner); document.body.appendChild(w);
+  setTimeout(() => w.remove(), 450);
+}
+// numbers count, rings and bars fill from where they were (or from zero the first time)
+const PREV = {};
+function tween() {
+  const still = REDUCED.matches;
+  const slide = (el, prop, from, to, dur) => {
+    el.style.transition = 'none'; el.style[prop] = from; el.getBoundingClientRect();
+    el.style.transition = `${prop === 'strokeDashoffset' ? 'stroke-dashoffset' : prop} ${dur}s cubic-bezier(.2,.8,.2,1)`; el.style[prop] = to;
+  };
+  $$('[data-ring]').forEach((c) => {
+    const k = 'r-' + c.dataset.ring, to = +c.getAttribute('stroke-dashoffset'), from = PREV[k] ?? +c.getAttribute('stroke-dasharray');
+    PREV[k] = to; if (!still && Math.abs(from - to) > 0.5) slide(c, 'strokeDashoffset', from, to, 0.8);
+  });
+  $$('[data-bar]').forEach((b) => {
+    const k = 'b-' + b.dataset.bar, to = parseFloat(b.style.width) || 0, from = PREV[k] ?? 0;
+    PREV[k] = to; if (!still && Math.abs(from - to) > 0.5) slide(b, 'width', from + '%', to + '%', 0.7);
+  });
+  $$('[data-num]').forEach((n) => {
+    const k = 'n-' + n.dataset.num, to = +n.dataset.v, from = PREV[k] ?? 0;
+    PREV[k] = to; if (still || from === to) return;
+    const t0 = performance.now();
+    const step = (now) => {
+      if (!n.isConnected) return;
+      const q = Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - q, 3);
+      n.textContent = grouped(from + (to - from) * e); if (q < 1) requestAnimationFrame(step);
+    };
+    n.textContent = grouped(from); requestAnimationFrame(step);
+    setTimeout(() => { if (n.isConnected) n.textContent = grouped(to); }, 760); // always land on the right number
+  });
+  const ind = $('.nav-ind');
+  if (ind) {
+    const to = +ind.dataset.slot, from = PREV.nav ?? to; PREV.nav = to;
+    if (!still && from !== to) { ind.style.transition = 'none'; ind.style.setProperty('--slot', from); ind.getBoundingClientRect(); ind.style.transition = ''; ind.style.setProperty('--slot', to); }
+  }
 }
 
 // overlays animate in only when they open, not on every redraw while they're open
@@ -406,13 +459,28 @@ let lastOv = '';
 function renderOv() {
   const ov = $('#ov'), html = renderOverlays();
   const k = [U.sheet, U.dialog && U.dialog.title, !!U.busy, !!U.viewer, !!U.scanner].join('|');
-  ov.classList.toggle('still', k === lastOv);
+  const changed = k !== lastOv;
+  if (changed && !REDUCED.matches) {
+    for (const c of ['sheet', 'dialog']) {
+      const el = ov.querySelector('.' + c);
+      if (el && !html.includes(`class="${c}"`)) leave(el.closest('.scrim'));
+    }
+  }
+  ov.classList.toggle('still', !changed);
   lastOv = k; ov.innerHTML = html;
+  // keyboards and screen readers land inside what just opened
+  if (changed) ov.querySelector('.dialog .acts button.accent, .dialog .acts button:last-child, .sheet [data-a]:not(.scrim)')?.focus({ preventScroll: true });
+}
+function leave(scrim) {
+  if (!scrim) return;
+  const g = scrim.cloneNode(true); g.classList.add('leaving'); g.removeAttribute('data-a'); g.setAttribute('aria-hidden', 'true'); g.inert = true;
+  document.body.appendChild(g); setTimeout(() => g.remove(), 260);
 }
 
 function renderNav() {
-  const item = (id, en, h) => `<button class="nav-item ${U.tab === id ? 'on' : ''}" data-a="tab" data-arg="${id}">${ICON[id]}<span>${t(en, h)}</span></button>`;
-  return `<nav class="nav"><div class="nav-in">${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
+  const item = (id, en, h) => `<button class="nav-item ${U.tab === id ? 'on' : ''}" data-a="tab" data-arg="${id}"${U.tab === id ? ' aria-current="page"' : ''}>${ICON[id]}<span>${t(en, h)}</span></button>`;
+  const slot = { home: 0, workouts: 1, progress: 3, settings: 4 }[U.tab] ?? 0;
+  return `<nav class="nav"><div class="nav-in"><span class="nav-ind" data-slot="${slot}" style="--slot:${slot}"></span>${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
     <div class="nav-add"><button data-a="openAdd" aria-label="${t('Add food', 'הוספת אוכל')}">${ICON.plus}</button></div>
     ${item('progress', 'Progress', 'התקדמות')}${item('settings', 'Settings', 'הגדרות')}</div></nav>`;
 }
@@ -422,8 +490,9 @@ function renderOverlays() {
   if (U.sheet === 'add') {
     const tile = (ic, title, sub, a, main = false, full = false) =>
       `<button class="tile ${main ? 'main' : ''}" style="${full ? 'grid-column:1/-1' : ''}" data-a="${a}"><span class="ic">${ic}</span><span><b>${title}</b><br><span class="s">${sub}</span></span></button>`;
-    h += `<div class="scrim" data-a="closeSheet"><div class="sheet" data-stop><div class="handle"></div>
-      <h2 style="margin-bottom:14px">${t('What did you eat? 😋', 'מה אכלתם? 😋')}</h2>
+    h += `<div class="scrim" data-a="closeSheet"><div class="sheet" data-stop role="dialog" aria-modal="true" aria-labelledby="sheet-t"><div class="handle"></div>
+      <div class="row between" style="margin-bottom:14px"><h2 id="sheet-t">${t('What did you eat? 😋', 'מה אכלתם? 😋')}</h2>
+        <button class="iconbtn close" data-a="closeSheet" aria-label="${t('Close', 'סגירה')}">✕</button></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         ${tile('📸', t('Snap meal', 'צילום ארוחה'), t('AI calories', 'קלוריות ב-AI'), 'snapMeal', true)}
         ${tile('🏷️', t('Scan barcode', 'סריקת ברקוד'), t('Israel & worldwide', 'ישראל ועולם'), 'scanFood')}
@@ -437,7 +506,7 @@ function renderOverlays() {
   if (U.viewer) h += renderViewer();
   if (U.dialog) {
     const d = U.dialog;
-    h += `<div class="scrim mid" data-a="dlgDismiss"><div class="dialog" data-stop><h2 style="margin-bottom:10px">${esc(d.title)}</h2>${d.body}
+    h += `<div class="scrim mid" data-a="dlgDismiss"><div class="dialog" data-stop role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t" style="margin-bottom:10px">${esc(d.title)}</h2>${d.body}
       <div class="acts">${d.actions.map((a, i) => `<button class="${a.cls || ''}" data-a="dlg" data-arg="${i}">${esc(a.label)}</button>`).join('')}</div></div></div>`;
   }
   if (U.busy) {
@@ -462,7 +531,7 @@ function renderHome() {
   const start = D.startDate && D.startDate < today() ? D.startDate : today();
   const days = []; for (let d = today(); d >= start && days.length < 400; d = addDays(d, -1)) days.push(d);
   const has = new Set(D.foods.map((f) => f.date));
-  const strip = days.map((d) => `<button class="day ${d === day ? 'on' : ''}" data-a="day" data-arg="${d}"><div class="dw">${dayShort(d)}</div><div class="dn">${+d.slice(8)}</div>
+  const strip = days.map((d) => `<button class="day ${d === day ? 'on' : ''}" data-a="day" data-arg="${d}" aria-pressed="${d === day}" aria-label="${esc(dfmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${has.has(d) ? ' · ' + t('logged', 'יש תיעוד') : ''}"><div class="dw" aria-hidden="true">${dayShort(d)}</div><div class="dn">${+d.slice(8)}</div>
     <div class="dot" style="background:${has.has(d) ? (d === day ? 'var(--on)' : 'var(--accent)') : 'transparent'}"></div></button>`).join('');
 
   const mood = kcal === 0 ? t("Let's fuel up! Log your first bite 🍳", 'בואו נתחיל! תעדו את הביס הראשון 🍳')
@@ -471,7 +540,7 @@ function renderHome() {
         : t("A little over — no stress, tomorrow's a new day 💛", 'קצת מעל — בלי לחץ, מחר יום חדש 💛');
   const face = kcal === 0 ? '🍽️' : ratio < 0.5 ? '🌱' : ratio <= 1 ? '😋' : '😅';
   const macro = (lbl, emo, v, g, c) => `<div class="macro"><div class="lbl" style="color:${c}">${emo} ${lbl}</div>
-    <div class="val">${Math.round(v)}<small> / ${g}${t('g', 'ג׳')}</small></div><div class="bar"><i style="width:${clamp((v / g) * 100, 0, 100)}%;background:${c}"></i></div></div>`;
+    <div class="val">${Math.round(v)}<small> / ${g}${t('g', 'ג׳')}</small></div><div class="bar" role="progressbar" aria-label="${lbl}" aria-valuemin="0" aria-valuemax="${g}" aria-valuenow="${Math.round(v)}"><i data-bar="${emo}" style="width:${clamp((v / g) * 100, 0, 100)}%;background:${c}"></i></div></div>`;
 
   return `<div class="screen">
     <div class="row between"><div class="grow"><div class="brand">KALO</div><h2 style="font-size:22px;font-weight:800">${esc(greeting(p.name))}</h2></div>
@@ -480,11 +549,11 @@ function renderHome() {
     <div class="daystrip">${strip}</div>
     <div class="sun"><div class="row"><div class="grow">
         <div class="over">${left >= 0 ? t('Calories left', 'קלוריות שנותרו') : t('Over goal', 'מעל היעד')}</div>
-        <div class="big">${grouped(Math.abs(left))}</div>
+        <div class="big" data-num="left" data-v="${Math.round(Math.abs(left))}">${grouped(Math.abs(left))}</div>
         <div class="soft small bold" style="margin-top:4px">${t(`${grouped(kcal)} eaten · ${grouped(p.calorieGoal)} goal`, `${grouped(kcal)} נאכלו · יעד ${grouped(p.calorieGoal)}`)}</div></div>
-        ${ring(ratio, 108, 'var(--on)', 'color-mix(in srgb, var(--on) 12%, transparent)', 12, `<span style="font-size:34px">${face}</span>`)}</div>
+        ${ring(ratio, 108, 'var(--on)', 'color-mix(in srgb, var(--on) 12%, transparent)', 12, `<span style="font-size:34px" aria-hidden="true">${face}</span>`, 'home', t(`${Math.round(ratio * 100)}% of today's calories`, `${Math.round(ratio * 100)}% מהקלוריות של היום`))}</div>
       <div class="mood" style="margin-top:12px">${mood}</div></div>
-    <div class="macros">${macro(t('Protein', 'חלבון'), '🥩', sum('protein'), p.proteinG, 'var(--coral)')}${macro(t('Carbs', 'פחמ׳'), '🍞', sum('carbs'), p.carbsG, 'var(--sky)')}${macro(t('Fat', 'שומן'), '🥑', sum('fat'), p.fatG, 'var(--mint)')}</div>
+    <div class="macros">${macro(t('Protein', 'חלבון'), '🥩', sum('protein'), p.proteinG, 'var(--coral)')}${macro(t('Carbs', 'פחמימות'), '🍞', sum('carbs'), p.carbsG, 'var(--sky)')}${macro(t('Fat', 'שומן'), '🥑', sum('fat'), p.fatG, 'var(--mint)')}</div>
     ${renderWeekly()}
     ${workouts.length ? `<div class="card tight tap" data-a="tab" data-arg="workouts"><div class="row"><div class="emoji" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">🏋️</div>
       <div class="grow"><div class="bold ellipsis">${esc(workouts.map((w) => w.name).join(' · '))}</div>
@@ -757,14 +826,16 @@ function renderViewer() {
 function renderSettings() {
   const p = D.profile, s = D.settings;
   const title = (e, x) => `<div class="row" style="margin-bottom:10px"><span style="font-size:18px">${e}</span><h2>${x}</h2></div>`;
+  const jump = (id, l) => `<button class="pill" data-a="jump" data-arg="${id}">${l}</button>`;
   return `<div class="screen"><h1>${t('Settings', 'הגדרות')} ⚙️</h1>
+    <div class="pills" role="navigation" aria-label="${t('Jump to', 'קפיצה אל')}">${jump('set-me', t('😎 Profile', '😎 פרופיל'))}${jump('set-look', t('🎨 Look', '🎨 מראה'))}${jump('set-goals', t('🎯 Targets', '🎯 יעדים'))}${jump('set-prod', t('🏷️ Products', '🏷️ מוצרים'))}${jump('set-backup', t('💾 Backup', '💾 גיבוי'))}</div>
     ${accountCard()}
-    <div class="sun" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--on) 10%, transparent)">😎</div>
+    <div class="sun" id="set-me" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--on) 10%, transparent)">😎</div>
       <div class="grow"><h2>${esc(p.name)}</h2><div class="soft small">${p.sex === 'male' ? t('Male', 'זכר') : t('Female', 'נקבה')} · ${p.age} · ${p.heightCm} ${t('cm', 'ס״מ')} · ${actLabels()[p.activity][0]}</div>
       <div class="soft small">${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</div></div></div>
       <button class="btn dark sm" style="margin-top:12px" data-a="editProfile">✏️ ${t('Edit profile & recalculate', 'עריכת פרופיל וחישוב מחדש')}</button></div>
 
-    <div class="card">${title('🎨', t('Color theme', 'ערכת צבעים'))}<div class="muted small" style="margin:-4px 0 12px">${t('Pick the look you like — it changes the whole app.', 'בחרו את המראה שאתם אוהבים — זה משנה את כל האפליקציה.')}</div>
+    <div class="card" id="set-look">${title('🎨', t('Color theme', 'ערכת צבעים'))}<div class="muted small" style="margin:-4px 0 12px">${t('Pick the look you like — it changes the whole app.', 'בחרו את המראה שאתם אוהבים — זה משנה את כל האפליקציה.')}</div>
       <div class="row" style="margin-bottom:12px;flex-wrap:wrap">${[['auto', t('📱 Like my phone', '📱 לפי הטלפון')], ['light', t('☀️ Light', '☀️ בהיר')], ['dark', t('🌙 Dark', '🌙 כהה')]].map(([m, l]) => pill(l, (s.mode || 'auto') === m, 'mode', m)).join('')}</div>
       <div class="themes">${THEMES.map((th) => { const on = s.theme === th.id; return `<button class="sw" data-a="theme" data-arg="${th.id}" style="background:${th.bg};border-color:${on ? th.accent : th.line};border-width:${on ? 2.5 : 1}px">
         <div class="g" style="background:linear-gradient(135deg,${th.light},${th.accent},${th.deep});color:${th.bg}">${on ? '✓' : th.emoji}</div><div class="c" style="background:${th.card2}"></div>
@@ -772,28 +843,28 @@ function renderSettings() {
 
     <div class="card">${title('🌍', t('Language', 'שפה'))}<div class="row">${chip('English', '', !he, 'lang', 'en')}${chip('עברית', '', he, 'lang', 'he')}</div></div>
 
-    <div class="card">${title('🎯', t('Daily targets', 'יעדים יומיים'))}
+    <div class="card" id="set-goals">${title('🎯', t('Daily targets', 'יעדים יומיים'))}
       <div class="col">${field(t('Calories', 'קלוריות'), '', p.calorieGoal, { id: 'tg-kcal', type: 'int', unit: t('kcal', 'קק״ל') })}
-      <div class="row">${field(t('Protein', 'חלבון'), '', p.proteinG, { id: 'tg-p', type: 'int', unit: 'g' })}${field(t('Carbs', 'פחמ׳'), '', p.carbsG, { id: 'tg-c', type: 'int', unit: 'g' })}${field(t('Fat', 'שומן'), '', p.fatG, { id: 'tg-f', type: 'int', unit: 'g' })}</div>
+      <div class="row">${field(t('Protein', 'חלבון'), '', p.proteinG, { id: 'tg-p', type: 'int', unit: 'g' })}${field(t('Carbs', 'פחמימות'), '', p.carbsG, { id: 'tg-c', type: 'int', unit: 'g' })}${field(t('Fat', 'שומן'), '', p.fatG, { id: 'tg-f', type: 'int', unit: 'g' })}</div>
       <button class="btn" data-a="saveTargets">${t('Save targets', 'שמירת יעדים')}</button></div></div>
 
     <div class="card">${title('🤖', t('AI food scanner', 'סורק אוכל AI'))}
       <div class="muted small">${t('✨ Kalo AI is built in — free, nothing to set up. It has a shared daily limit; if it runs out, try again later. Photos are processed by Google Gemini and, on the free tier, may be used by Google to improve its products.', '✨ Kalo AI מובנה באפליקציה — חינמי, בלי שום הגדרה. יש מכסה יומית משותפת; אם היא נגמרת, נסו שוב מאוחר יותר. התמונות מעובדות ב-Google Gemini, ובמסלול החינמי גוגל עשויה להשתמש בהן לשיפור המוצרים שלה.')}</div></div>
 
-    <div class="card">${title('🏷️', t('My products', 'המוצרים שלי'))}
+    <div class="card" id="set-prod">${title('🏷️', t('My products', 'המוצרים שלי'))}
       <div class="muted small" style="margin-bottom:12px">${t('Barcodes are looked up in Open Food Facts (Israel, then worldwide) and the USDA database of US products. Products it doesn’t know can be added here once — then every scan recognizes them.', 'ברקודים נבדקים ב-Open Food Facts (ישראל ואז כל העולם) ובמאגר USDA של מוצרים מארה״ב. מוצר שלא מוכר שם אפשר להוסיף כאן פעם אחת — ומאז כל סריקה תזהה אותו.')}</div>
       <button class="btn" data-a="scanProduct">${t('Add a product by barcode', 'הוספת מוצר לפי ברקוד')}</button>
       ${[...D.products].sort((a, b) => a.name.localeCompare(b.name)).map((pr) => `<div class="row" style="margin-top:10px"><div class="grow"><div class="bold ellipsis">${esc(pr.name)}</div>
-        <div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')} · ${esc(pr.barcode)}</div></div><button class="iconbtn" data-a="delProduct" data-arg="${esc(pr.barcode)}">🗑️</button></div>`).join('')}</div>
+        <div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')} · ${esc(pr.barcode)}</div></div><button class="iconbtn" data-a="delProduct" data-arg="${esc(pr.barcode)}" aria-label="${t('Delete', 'מחיקה')} ${esc(pr.name)}">🗑️</button></div>`).join('')}</div>
 
-    <div class="card">${title('💾', t('Backup', 'גיבוי'))}
+    <div class="card" id="set-backup">${title('💾', t('Backup', 'גיבוי'))}
       <div class="muted small" style="margin-bottom:12px">${t('Your data lives only on this device. Save a backup file now and then (e.g. to iCloud Drive) so you never lose it.', 'הנתונים נשמרים רק במכשיר הזה. שמרו קובץ גיבוי מדי פעם (למשל ב-iCloud Drive) כדי לא לאבד אותם.')}</div>
       <div class="row"><button class="btn" data-a="exportData">⬇️ ${t('Save backup', 'שמירת גיבוי')}</button><button class="btn ghost" data-a="importData">⬆️ ${t('Restore', 'שחזור')}</button></div></div>
 
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v30</div>
+    <div class="muted tiny center">Kalo web · v31</div>
   </div>`;
 }
 
@@ -1791,6 +1862,7 @@ function backAction() {
   return null;
 }
 ACT.home = () => { U.tab = 'home'; };
+ACT.jump = (id) => { const el = document.getElementById(id); if (el) { el.scrollIntoView({ behavior: REDUCED.matches ? 'auto' : 'smooth', block: 'start' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } return 'skip'; };
 let backSkip = false;
 // keep one extra history entry while there's something to go back from
 function syncBack() {
@@ -1818,7 +1890,10 @@ document.addEventListener('input', (e) => {
   if (el.dataset.live && LIVE[el.dataset.live]) LIVE[el.dataset.live]();
 });
 document.addEventListener('change', (e) => { if (e.target.type === 'checkbox' && e.target.dataset.bind) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'scan-code') ACT.typedBarcode(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'scan-code') ACT.typedBarcode();
+  if (e.key === 'Escape') { const a = backAction(); if (a && a !== 'wait' && a !== 'obBack') { e.preventDefault(); const r = ACT[a](); if (r instanceof Promise) r.then((v) => v !== 'skip' && render()); else if (r !== 'skip') render(); } }
+});
 
 // keep "today" honest: jump back to the real day when the app is reopened or the date changes
 let hiddenAt = 0, realToday = today();
