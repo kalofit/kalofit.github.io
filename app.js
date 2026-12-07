@@ -417,7 +417,7 @@ function ghost(kind) {
   const w = document.createElement('div'); w.className = 'leaver g-' + kind; w.setAttribute('aria-hidden', 'true'); w.inert = true;
   const inner = document.createElement('div'); inner.className = 'leaver-in'; inner.style.transform = `translateY(${-window.scrollY}px)`;
   inner.appendChild(old.cloneNode(true)); w.appendChild(inner); document.body.appendChild(w);
-  setTimeout(() => w.remove(), 450);
+  setTimeout(() => w.remove(), 560);
 }
 // numbers count, rings and bars fill from where they were (or from zero the first time)
 const PREV = {};
@@ -864,7 +864,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v31</div>
+    <div class="muted tiny center">Kalo web · v32</div>
   </div>`;
 }
 
@@ -1537,9 +1537,22 @@ const cfUnit = (f) => (he ? f.unitHe : f.unitEn);
 const isMine = (f) => f.id.startsWith('my_');
 const MINE_CAT = { id: 'mine', en: 'My foods', he: 'המאכלים שלי', emoji: '⭐' };
 const allFoods = () => [...(D.customFoods || []), ...COMMON_FOODS];
+// search: every word, any order, in Hebrew or English name or the tags; ׳ ״ ' " - don't matter
+const fold = (x) => String(x || '').toLowerCase().replace(/["'`׳״’‘\-]/g, '').replace(/\s+/g, ' ').trim();
+function searchFoods(q, list = allFoods()) {
+  const words = fold(q).split(' ').filter(Boolean); if (!words.length) return list;
+  const scored = [];
+  for (const f of list) {
+    const name = fold(cfName(f)), other = fold(he ? f.en : f.he), hay = name + ' ' + other + ' ' + fold(f.tags);
+    if (!words.every((w) => hay.includes(w))) continue;
+    const q1 = words.join(' ');
+    scored.push([name.startsWith(q1) ? 0 : name.includes(q1) ? 1 : other.startsWith(q1) || other.includes(q1) ? 2 : 3, name.length, f]);
+  }
+  return scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+}
 function commonList() {
   const q = (U.common.q || '').trim().toLowerCase();
-  const shown = allFoods().filter((f) => (U.common.cat === 'all' || f.cat === U.common.cat || (U.common.cat === 'mine' && isMine(f))) && (!q || f.en.toLowerCase().includes(q) || f.he.toLowerCase().includes(q)));
+  const shown = searchFoods(q, allFoods().filter((f) => U.common.cat === 'all' || f.cat === U.common.cat || (U.common.cat === 'mine' && isMine(f))));
   const add = `<div class="card tight tap" data-a="newCustom" style="border-color:var(--atext)"><div class="row">
     <div class="emoji">✍️</div><div class="grow"><div class="bold">${t('Add your own food', 'הוספת מאכל משלך')}</div>
     <div class="muted tiny">${t('Saved here for next time', 'נשמר כאן לפעם הבאה')}</div></div>
@@ -1667,7 +1680,7 @@ function findBody() {
       <div class="emoji">🏷️</div><div class="grow" style="min-width:0"><div class="bold">${t('Look up barcode', 'חיפוש ברקוד')} ${code}</div>
       <div class="muted tiny">${t('Kalo users, Open Food Facts & USDA — Israel and worldwide', 'משתמשי Kalo, Open Food Facts ו-USDA — ישראל ועולם')}</div></div>${plusBtn('findBarcode', code)}</div></div>` : '';
   const rec = recent.filter((f) => has(baseOf(f).name)).slice(0, 6);
-  const foods = allFoods().filter((f) => has(f.en) || has(f.he)).slice(0, 25);
+  const foods = searchFoods(q).slice(0, 30);
   const prods = (D.products || []).filter((pr) => has(pr.name) || (/^\d+$/.test(q) && String(pr.barcode).includes(q))).slice(0, 10);
   const on = U.find.online;
   const online = !on || on.q !== q ? `<div class="muted small" style="padding:6px 2px">🔎 ${t('Searching…', 'מחפש…')}</div>`
