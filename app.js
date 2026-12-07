@@ -484,7 +484,9 @@ function ghost(kind) {
   const r = $('#app').getBoundingClientRect();
   const inner = document.createElement('div'); inner.className = 'leaver-in';
   inner.style.cssText = `position:absolute;left:${r.left}px;top:${r.top}px;width:${r.width}px;max-width:none;margin:0`;
-  inner.appendChild(old.cloneNode(true)); w.appendChild(inner);
+  // the copy must not replay the page's own arrival animation (that made the page behind + slide)
+  const copy = old.cloneNode(true); copy.className = copy.className.replace(/\b(vt-\S+|settle)\b/g, '').trim(); copy.style.transform = ''; copy.style.transition = '';
+  inner.appendChild(copy); w.appendChild(inner);
   if (kind === 'up') { const nav = $('#app .nav'); if (nav) w.appendChild(nav.cloneNode(true)); }
   document.body.appendChild(w);
   setTimeout(() => w.remove(), 560);
@@ -934,7 +936,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v37</div>
+    <div class="muted tiny center">Kalo web · v38</div>
   </div>`;
 }
 
