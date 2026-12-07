@@ -406,7 +406,6 @@ function render() {
     window.scrollTo(0, 0);
     if (kind) app.firstElementChild?.classList.add('vt-' + kind);
   }
-  mountPet();
   lastScroll.key = sk; lastScroll.deep = deep; lastScroll.find = !!U.find && !U.review && !U.common; if (!deep) lastScroll.tab = key;
   tween();
   syncBack();
@@ -543,6 +542,7 @@ function renderOv() {
   }
   ov.classList.toggle('still', !changed);
   lastOv = k; ov.innerHTML = html;
+  mountPet();
   // keyboards and screen readers land inside what just opened
   if (changed) ov.querySelector('.dialog .acts button.accent, .dialog .acts button:last-child, .sheet [data-a]:not(.scrim)')?.focus({ preventScroll: true });
 }
@@ -744,7 +744,7 @@ function petCard() {
       <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
 }
 let petMod = null, PM = null;
-const petLoad = () => (petMod ||= import('./pet/pet.js?v=11').then((m) => (PM = m)));
+const petLoad = () => (petMod ||= import('./pet/pet.js?v=12').then((m) => (PM = m)));
 function mountPet() {
   const slot = $('#pet-prev') || $('#pet-slot'); if (!slot) return;
   petLoad().then((m) => m.mount(slot, petState())).catch((e) => { console.error(e); slot.innerHTML = `<div class="muted small center" style="padding:40px 10px">${t('Could not load the 3D pet', 'לא ניתן לטעון את החיה')}</div>`; });
@@ -1259,7 +1259,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v41</div>
+    <div class="muted tiny center">Kalo web · v42</div>
   </div>`;
 }
 

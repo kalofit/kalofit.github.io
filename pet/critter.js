@@ -276,7 +276,7 @@ export function buildCritter(look) {
       for (let k = -1; k <= 1; k++) { const f = ell(P(S.tailC || 'third'), 0.03, 0.14, 0.01); f.position.set(k * 0.026, -0.11, 0); f.rotation.z = k * 0.2; tail.add(f); } }
     for (const sd of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.05, 4, 8), P(S.feetC || '#e0a050')); leg.position.set(sd * 0.06, 0.05, bz * 0.2); R.add(leg);
       const f = ell(P(S.feetC || '#e0a050'), 0.045, 0.018, 0.065); f.position.set(sd * 0.065, 0.016, bz * 0.35); R.add(f); }
-    neckPos = hp.position.clone(); neckTilt = 0.08; neckR = hr * 0.75;
+    neckPos = hp.position.clone(); neckTilt = 0.08; neckR = Math.max(Math.max(bx, bz) * 0.79, hr * 0.62) * 1.13; // ring must clear the round body
     rig.dims = { bx, by, bz, bodyY: S.bodyY, hipY: 0.06 };
   } else { // frog
     hr = S.head;

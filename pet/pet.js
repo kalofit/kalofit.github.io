@@ -1,7 +1,7 @@
 // Kalo pet — a 3D buddy that mirrors how well you keep up with Kalo.
 // State: fat, muscle, neglect, mood, under (0..1), stage ('young'|'adult'|'legend'), scene, look {kind, variant, main, second, eye}, acc [{id, color}].
 import * as THREE from 'three';
-import { buildCritter, SPECIES, ACC_SLOT } from './critter.js?v=2';
+import { buildCritter, SPECIES, ACC_SLOT } from './critter.js?v=3';
 export { SPECIES, ACC_SLOT };
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -185,7 +185,6 @@ function frame() {
   if (lk !== r.lookKey) { if (r.rig) { r.holder.remove(r.rig.root); r.rig.dispose(); } r.rig = buildCritter(s.look || {}); r.holder.add(r.rig.root); r.lookKey = lk; r.accKey = ''; r.helmet.parent?.remove(r.helmet); r.rig.anchor.head.add(r.helmet); }
   const rig = r.rig;
   const acc = (s.acc || []).filter((a) => ACC_SLOT[a.id]);
-  if (muscle > 0.55 && !acc.some((a) => ACC_SLOT[a.id] === 'head')) acc.push({ id: 'band', color: '#ff3b5c' }); // earned by working out
   const ak = JSON.stringify(acc); if (ak !== r.accKey) { rig.setAcc(acc); r.accKey = ak; }
 
   // world
@@ -239,9 +238,11 @@ function size(r) {
   r.camera.aspect = w / h; r.camera.updateProjectionMatrix();
 }
 
+let building = null;
 export async function mount(slot, state) {
   if (!R) {
-    R = await build();
+    if (building) { await building; return mount(slot, state); } // a second call while the first is still building waits for it
+    building = build(); R = await building; building = null;
     const cv = R.canvas; let d = null;
     cv.addEventListener('pointerdown', (e) => { d = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false }; R.orbit.vel = 0; });
     cv.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return;
