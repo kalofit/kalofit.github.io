@@ -155,7 +155,7 @@ async function push() {
   b.set(fs.doc(db, 'users', uid), { json: mj, rev: myRev });
   next.main = mj;
   CLOUD.status = 'syncing'; refreshAccount();
-  try { await b.commit(); lastPushed = next; D.cloudRev = myRev; DB.set('state', D); CLOUD.status = 'synced'; CLOUD.at = Date.now(); }
+  try { await b.commit(); lastPushed = next; D.cloudRev = myRev; DB.set('state', D); CLOUD.status = 'synced'; CLOUD.at = Date.now(); boardPush(); }
   catch (e) { console.error(e); CLOUD.status = 'error'; }
   refreshAccount();
 }
@@ -199,7 +199,7 @@ async function onUser(user) {
       DB.set('state', D); render();
     } else if (c && c.rev > (D.cloudRev || 0)) applyCloud(c);
     else if (c) lastPushed = c.pushed;
-    await push();
+    await push(); boardPush();
     CLOUD.status = 'synced'; CLOUD.at = Date.now(); refreshAccount();
     if (wantDelete) { wantDelete = false; ACT.deleteAccount(); render(); } // came from the "delete my account" web link
     // changes made on another device show up here
@@ -217,6 +217,7 @@ async function deleteAccountNow() {
   try {
     clearTimeout(pushTimer); if (unlisten) { unlisten(); unlisten = null; }
     const uid = user.uid, b = fs.writeBatch(db);
+    try { await fs.deleteDoc(fs.doc(db, 'board', uid)); } catch (e) { /* never joined */ }
     (await fs.getDocs(fs.collection(db, 'users', uid, 'foods'))).forEach((d) => b.delete(d.ref));
     b.delete(fs.doc(db, 'users', uid, 'widget', 'today')); b.delete(fs.doc(db, 'users', uid));
     await b.commit();
@@ -712,7 +713,7 @@ function petCard() {
     <div class="pxp"><span class="pb"><i style="width:${Math.round((U.petDemo ? 0.6 : s.prog) * 100)}%"></i></span><span class="tiny muted">${U.petDemo ? t('Demo mode — not your real data', 'מצב דמו — לא הנתונים האמיתיים שלך') : t(`${s.next} XP to level ${s.level + 1}`, `עוד ${s.next} נק׳ לרמה ${s.level + 1}`)}</span></div>
     ${nextUp && !U.petDemo ? `<button class="pnext" data-a="petDesign" data-arg="items"><span>🎁 ${t('Next to unlock', 'הבא שייפתח')}: <b>${he ? nextUp.x[2] : nextUp.x[1]}</b></span><span class="muted">${nextUp.r.label} · ${nextUp.r.have}/${nextUp.r.n}</span><span class="pb"><i style="width:${Math.round(nextUp.r.ratio * 100)}%"></i></span></button>` : ''}
     <div class="row wrap" style="gap:8px;margin-top:10px"><button class="pill" data-a="petDesign">🎨 ${t('Customize', 'עיצוב')}</button><button class="pill" data-a="petDemo">🧪 ${t('Try states', 'לנסות מצבים')}</button>${U.petDemo ? `<button class="pill" data-a="petReal">↩️ ${t('Back to real', 'חזרה לאמיתי')}</button>` : ''}
-      <button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
+      <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
 }
 let petMod = null, PM = null;
 const petLoad = () => (petMod ||= import('./pet/pet.js?v=11').then((m) => (PM = m)));
@@ -2130,6 +2131,104 @@ Object.assign(ACT, {
 // read the amount before the dialog closes (dialog buttons re-render the screen)
 const _dlg = ACT.dlg;
 ACT.dlg = (i) => { if (AMT && $('#amt-in')) AMT.gramsAtClose = amountGrams(); return _dlg(i); };
+
+
+// ============================ PET LEADERBOARD ============================
+// Opt-in. Each player shares one small row in Firestore board/{uid}: a nickname they pick, the pet's name, animal and
+// state, level, XP, streak and health. No food, weight, email or real name. Ranked by XP (or streak / health).
+const PET_EMOJI = { dog: '🐶', cat: '🐱', fox: '🦊', bunny: '🐰', panda: '🐼', hamster: '🐹', frog: '🐸', parrot: '🦜', penguin: '🐧' };
+// [emoji, English, Hebrew (he), Hebrew (she)] — same order of checks as petMood
+const PET_FACES = { sleep: ['💤', 'Asleep', 'נרדם', 'נרדמה'], miss: ['🥺', 'Missing you', 'מתגעגע', 'מתגעגעת'], weak: ['🤒', 'Weak', 'חלש', 'חלשה'],
+  chubby: ['🍔', 'Chubby', 'משמין', 'משמינה'], plump: ['🍩', 'A bit plump', 'עלה קצת', 'עלתה קצת'], legend: ['✨', 'Legendary', 'אגדי', 'אגדית'],
+  fit: ['💪', 'Ripped', 'חטוב', 'חטובה'], happy: ['🔥', 'On fire', 'בשיא', 'בשיא'], ok: ['🙂', 'Doing fine', 'מרגיש טוב', 'מרגישה טוב'] };
+function petFace(s) {
+  return s.neglect > 0.75 ? 'sleep' : s.neglect > 0.35 ? 'miss' : s.under > 0.5 ? 'weak' : s.fat > 0.6 ? 'chubby' : s.fat > 0.25 ? 'plump'
+    : s.stage === 'legend' ? 'legend' : s.muscle > 0.55 ? 'fit' : s.mood > 0.75 ? 'happy' : 'ok';
+}
+const faceLabel = (k, g) => { const f = PET_FACES[k] || PET_FACES.ok; return he ? (g === 'f' ? f[3] : f[2]) : f[1]; };
+// my row, always from the real data (never the demo sliders)
+function boardRow() {
+  const s = petStats(), p = D.pet;
+  return { nick: p.board.nick, pet: String(p.name || '').slice(0, 20), kind: p.look?.kind || 'dog', g: p.gender === 'f' ? 'f' : 'm', st: petFace(s),
+    lv: s.level, xp: Math.round(s.xp), streak: s.streak, hp: s.health };
+}
+let boardLast = '';
+async function boardPush(force) {
+  if (!fb || !CLOUD.user || !D.pet?.board?.on || !D.profile) return;
+  const row = boardRow(), j = JSON.stringify(row);
+  if (!force && j === boardLast) return;
+  await fb.fs.setDoc(fb.fs.doc(fb.db, 'board', CLOUD.user.uid), { ...row, at: Date.now() });
+  boardLast = j;
+}
+const BOARD = { sort: 'xp', rows: null, err: '' };
+async function boardLoad() {
+  BOARD.rows = null; BOARD.err = '';
+  try {
+    const { fs, db } = fb;
+    const snap = await fs.getDocs(fs.query(fs.collection(db, 'board'), fs.orderBy(BOARD.sort, 'desc'), fs.limit(50)));
+    BOARD.rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // not in the top 50: still show where I am
+    const me = CLOUD.user.uid;
+    if (!BOARD.rows.some((r) => r.id === me)) {
+      const mine = await fs.getDoc(fs.doc(db, 'board', me));
+      if (mine.exists()) {
+        const r = mine.data(), above = await fs.getCountFromServer(fs.query(fs.collection(db, 'board'), fs.where(BOARD.sort, '>', r[BOARD.sort])));
+        BOARD.rows.push({ id: me, ...r, rank: above.data().count + 1 });
+      }
+    }
+  } catch (e) { console.error(e); BOARD.err = /permission/i.test(e.code || e.message || '') ? 'rules' : 'net'; }
+}
+function boardDialog() {
+  const p = D.pet, me = CLOUD.user?.uid;
+  const title = t('🏆 Pet leaderboard', '🏆 טבלת המובילים');
+  if (!CLOUD.user) {
+    return dialog(title, `<p>${t('The leaderboard is for players with a Kalo account. Sign in with Google in Settings, then come back to join.', 'טבלת המובילים מיועדת למשתמשים עם חשבון Kalo. התחברו עם Google בהגדרות וחזרו להצטרף.')}</p>`,
+      [{ label: t('Close', 'סגירה'), fn: () => {} }, { label: t('Open Settings', 'להגדרות'), cls: 'accent', fn: () => { U.tab = 'settings'; } }]);
+  }
+  if (!p.board?.on) {
+    U.bnick ??= p.board?.nick || '';
+    return dialog(title, `<p class="small" style="margin-top:0">${t(`Compete with other Kalo players: who keeps their pet the healthiest and highest level? Everyone sees each pet as an emoji with its mood right now.`, `מתחרים עם משתמשי Kalo אחרים: מי שומר על החיה הכי בריאה ובדרגה הכי גבוהה? כולם רואים את החיה של כל אחד כאימוג׳י עם המצב שלה עכשיו.`)}</p>
+      ${field(t('Your nickname on the board', 'הכינוי שלך בטבלה'), 'bnick', U.bnick, { type: 'text', id: 'b-nick', ph: t('e.g. GymFox', 'למשל: שועל_הכושר') })}
+      <div class="lb-share small"><b>${t('Shared with other players:', 'מה רואים שחקנים אחרים:')}</b> ${t('the nickname, your pet’s name, animal and mood, level, XP, streak and health.', 'הכינוי, השם של החיה, סוג החיה ומצב הרוח שלה, רמה, נקודות, רצף ובריאות.')}<br>
+        <b>${t('Never shared:', 'לא משותף לעולם:')}</b> ${t('what you eat, your weight, your email or real name. You can leave any time.', 'מה שאתם אוכלים, המשקל, המייל או השם האמיתי. אפשר לצאת בכל רגע.')}</div>`,
+      [{ label: t('Not now', 'לא עכשיו'), fn: () => {} }, { label: t('Join 🏆', 'הצטרפות 🏆'), cls: 'accent', fn: boardJoin }]);
+  }
+  const medal = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}`;
+  const val = (r) => BOARD.sort === 'streak' ? `🔥 ${r.streak}` : BOARD.sort === 'hp' ? `❤️ ${r.hp}` : `⭐ ${grouped(r.xp)}`;
+  const seg = `<div class="seg lb-seg">${[['xp', t('⭐ XP', '⭐ נקודות')], ['streak', t('🔥 Streak', '🔥 רצף')], ['hp', t('❤️ Health', '❤️ בריאות')]].map(([k, l]) => `<button class="${BOARD.sort === k ? 'on' : ''}" data-a="boardSort" data-arg="${k}">${l}</button>`).join('')}</div>`;
+  let list;
+  if (BOARD.err) list = `<div class="muted center small" style="padding:20px 6px">${BOARD.err === 'rules' ? t('The leaderboard isn’t switched on on the server yet.', 'טבלת המובילים עוד לא הופעלה בשרת.') : t('Couldn’t load the leaderboard. Check your connection.', 'לא הצלחנו לטעון את הטבלה. בדקו את החיבור.')}</div>`;
+  else if (!BOARD.rows) list = `<div class="center" style="padding:28px"><div class="spinner" style="margin:auto"></div></div>`;
+  else list = `<div class="lb">${BOARD.rows.map((r, i) => `${r.rank ? '<div class="lb-gap">⋯</div>' : ''}<div class="lb-row${r.id === me ? ' me' : ''}${!r.rank && i < 3 ? ' top' : ''}">
+      <span class="lb-rank">${r.rank ? r.rank : medal(i)}</span>
+      <span class="lb-pet" title="${esc(faceLabel(r.st, r.g))}">${PET_EMOJI[r.kind] || '🐾'}<i>${(PET_FACES[r.st] || PET_FACES.ok)[0]}</i></span>
+      <span class="lb-who"><b>${esc(r.nick)}${r.id === me ? ` <span class="lb-you">${t('you', 'את/ה')}</span>` : ''}</b><span class="muted tiny">${esc(r.pet)} · ${esc(faceLabel(r.st, r.g))} · ${t('Lv', 'רמה')} ${r.lv}</span></span>
+      <span class="lb-val">${val(r)}</span></div>`).join('')}
+      ${BOARD.rows.length < 2 ? `<div class="muted small center" style="padding:12px 6px">${t('You’re the first one here! Tell your friends to join from their pet card 🐾', 'את/ה הראשון/ה כאן! ספרו לחברים להצטרף מכרטיס החיה שלהם 🐾')}</div>` : ''}</div>`;
+  dialog(title, seg + list, [{ label: t('Leave', 'יציאה מהטבלה'), cls: 'danger', fn: boardLeave }, { label: t('Close', 'סגירה'), cls: 'accent', fn: () => {} }]);
+}
+async function boardOpen() {
+  boardDialog();
+  if (!CLOUD.user || !D.pet?.board?.on) return;
+  await boardPush().catch(() => {});
+  await boardLoad();
+  if (U.dialog?.title?.includes('🏆')) boardDialog();
+}
+async function boardJoin() {
+  const nick = String(U.bnick || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+  if (nick.length < 2) { toast(t('Pick a nickname (2+ letters)', 'בחרו כינוי (לפחות 2 תווים)')); boardDialog(); return; }
+  D.pet.board = { on: true, nick }; U.bnick = null; save();
+  try { await boardPush(true); toast(t('You’re on the board 🏆', 'נכנסתם לטבלה 🏆')); }
+  catch (e) { console.error(e); BOARD.err = /permission/i.test(e.code || e.message || '') ? 'rules' : 'net'; }
+  boardOpen();
+}
+async function boardLeave() {
+  D.pet.board = { ...D.pet.board, on: false }; save(); boardLast = '';
+  try { await fb.fs.deleteDoc(fb.fs.doc(fb.db, 'board', CLOUD.user.uid)); toast(t('You left the leaderboard', 'יצאתם מטבלת המובילים')); }
+  catch (e) { console.error(e); }
+}
+ACT.petBoard = () => { BOARD.rows = null; BOARD.err = ''; if (CLOUD.status === 'off' && !fb) fbInit(); boardOpen(); return 'skip'; };
+ACT.boardSort = (k) => { BOARD.sort = k; BOARD.rows = null; boardDialog(); boardLoad().then(() => { if (U.dialog?.title?.includes('🏆')) boardDialog(); }); return 'skip'; };
 
 // ============================ events ============================
 document.addEventListener('click', (e) => {

@@ -358,3 +358,20 @@ body { overflow-x: clip; }
 .pitem .pb i, .pnext .pb i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .pitem .pswatch { margin: 8px 6px 2px; }
 .pnext { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; width: 100%; text-align: start; font-size: 12px; margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--card2); border: 1px solid var(--line); }
+
+/* ---------- pet leaderboard ---------- */
+.lb-seg { margin-bottom: 10px; }
+.lb { max-height: 52vh; overflow-y: auto; margin: 0 -6px; }
+.lb-row { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 16px; }
+.lb-row + .lb-row { margin-top: 2px; }
+.lb-row.top { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.lb-row.me { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.lb-rank { width: 28px; text-align: center; font-weight: 800; font-size: 18px; flex: none; }
+.lb-pet { position: relative; font-size: 30px; line-height: 1; flex: none; width: 40px; text-align: center; }
+.lb-pet i { position: absolute; bottom: -4px; inset-inline-end: -6px; font-style: normal; font-size: 16px; background: var(--card); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; box-shadow: 0 1px 4px #0004; }
+.lb-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lb-who b, .lb-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-you { font-size: 11px; background: var(--accent); color: var(--on); border-radius: 999px; padding: 1px 7px; margin-inline-start: 4px; }
+.lb-val { font-weight: 800; white-space: nowrap; }
+.lb-gap { text-align: center; color: var(--muted); padding: 2px; }
+.lb-share { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 6%, transparent); line-height: 1.5; }
