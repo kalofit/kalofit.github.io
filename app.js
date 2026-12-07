@@ -603,7 +603,9 @@ function renderWorkouts() {
       <div class="muted small">${t('Log weights (sets, reps, kg) or cardio like walking and swimming (time, distance, calories).', 'תעדו כוח (סטים, חזרות, ק״ג) או אירובי כמו הליכה ושחייה (זמן, מרחק, קלוריות).')}</div></div></div></div>`}
   </div>${''}`;
 }
+let edFor = null, edSnap = ''; // the workout draft as it was when the editor opened
 function renderEditor() {
+  if (edFor !== U.editor) { edFor = U.editor; edSnap = JSON.stringify(U.editor); }
   const e = U.editor, y = addDays(today(), -1);
   return `<div class="full" style="position:static"><div class="inner">
     <div class="topbar"><button class="back" data-a="closeEditor">←</button><h2 class="grow">${e.isNew ? t('New workout', 'אימון חדש') : t('Edit workout', 'עריכת אימון')}</h2>
@@ -617,7 +619,7 @@ function renderEditor() {
     <h2 style="margin-top:6px">${t('Exercises', 'תרגילים')}</h2>
     ${e.exercises.map((ex, i) => ex.cardio ? cardioCard(ex, i) : `<div class="card tight">
       <div class="row"><span class="num">${i + 1}</span><div class="grow">${field('', `editor.exercises.${i}.name`, ex.name, { type: 'text', ph: t('Exercise', 'תרגיל') })}</div>
-        <button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
+        ${moveBtns(i)}<button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
       <div class="setrow muted tiny" style="margin-top:10px"><span class="center">${t('Set', 'סט')}</span><span class="center">${t('Reps', 'חזרות')}</span><span class="center">${t('Weight (kg)', 'משקל (ק״ג)')}</span><span></span></div>
       ${ex.sets.map((s, j) => `<div class="setrow"><span class="accent xbold center">${j + 1}</span>
         <input inputmode="numeric" data-bind="editor.exercises.${i}.sets.${j}.reps" value="${esc(s.reps)}">
@@ -630,12 +632,19 @@ function renderEditor() {
     <button class="btn" data-a="saveWorkout">${t('Save workout 💪', 'שמירת אימון 💪')}</button>
   </div></div>`;
 }
+// ↑ / ↓ to change the order of exercises
+function moveBtns(i) {
+  const n = U.editor.exercises.length;
+  if (n < 2) return '';
+  const b = (d, ch, off) => `<button class="iconbtn" style="width:34px;height:34px;font-size:15px${off ? ';opacity:.3' : ''}" ${off ? 'disabled' : `data-a="mvExercise" data-arg="${i}:${d}"`} aria-label="${d < 0 ? t('Move up', 'הזזה למעלה') : t('Move down', 'הזזה למטה')}">${ch}</button>`;
+  return b(-1, '↑', i === 0) + b(1, '↓', i === n - 1);
+}
 function cardioCard(ex, i) {
   const c = cardioOf(ex) || ['', ex.name, ex.name, '🏃', 5, ''];
   const est = cardioKcal(ex);
   return `<div class="card tight">
     <div class="row"><span class="num">${i + 1}</span><div class="emoji" style="width:38px;height:38px;font-size:20px">${c[3]}</div><div class="grow bold">${esc(ex.name)}</div>
-      <button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
+      ${moveBtns(i)}<button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
     <div class="row" style="gap:8px;margin-top:8px">
       ${field(t('Minutes', 'דקות'), `editor.exercises.${i}.minutes`, ex.minutes, { type: 'int' })}
       ${c[5] ? field(distLabel(c[5]), `editor.exercises.${i}.dist`, ex.dist, {}) : ''}
@@ -762,7 +771,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v27</div>
+    <div class="muted tiny center">Kalo web · v28</div>
   </div>`;
 }
 
@@ -1227,7 +1236,17 @@ Object.assign(ACT, {
     const w = D.workouts.find((x) => x.id == id);
     U.editor = { ...JSON.parse(JSON.stringify(w)), id: uid(), date: today(), isNew: true, minutes: w.minutes ?? '' };
   },
-  closeEditor() { U.editor = null; },
+  closeEditor() {
+    if (edFor !== U.editor || JSON.stringify(U.editor) === edSnap) { U.editor = null; return; }
+    dialog(t('Leave without saving?', 'לצאת בלי לשמור?'), `<p>${t('What you entered in this workout will be lost.', 'מה שרשמתם באימון הזה יימחק.')}</p>`,
+      [{ label: t('Keep editing', 'להמשיך לערוך'), cls: 'accent', fn: () => {} }, { label: t('Leave', 'לצאת'), cls: 'danger', fn: () => { U.editor = null; } }]);
+    return 'skip';
+  },
+  mvExercise(a) {
+    const [i, d] = a.split(':').map(Number), x = U.editor.exercises, j = i + d;
+    if (j < 0 || j >= x.length) return 'skip';
+    [x[i], x[j]] = [x[j], x[i]];
+  },
   edDate(d) { U.editor.date = d; },
   pickExercise() { exercisePicker(); setTimeout(() => $('#ex-q')?.focus(), 50); return 'skip'; },
   addExercise(n) { U.editor.exercises.push({ name: n, sets: [{ reps: '10', kg: '' }] }); U.dialog = null; },
