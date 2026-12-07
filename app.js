@@ -623,7 +623,7 @@ const COIN_VIP = ['e0FzKM06A4U8Lu6oOVHRIKU4JMl2'];
 const coinTxt = (c) => (c.vip ? '∞' : grouped(c.bal));
 // counted from the day the pet was adopted, from the real log (so it can't be gamed by tapping)
 function petCoins() {
-  const p = D.profile, goal = p.calorieGoal || 2000, pgoal = p.proteinG || 0, td = today(), from = D.pet?.born || td;
+  const p = D.profile || {}, goal = p.calorieGoal || 2000, pgoal = p.proteinG || 0, td = today(), from = D.pet?.born || td;
   const by = {}; D.foods.forEach((f) => { if (f.date < from) return; const d = (by[f.date] ||= { kcal: 0, prot: 0, n: 0 }); d.kcal += f.calories || 0; d.prot += f.protein || 0; d.n++; });
   const wk = new Set(D.workouts.map((w) => w.date)), wt = new Set(D.weights.map((w) => w.date));
   let earned = 0, run = 0, todayL = [];
@@ -1259,7 +1259,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v40</div>
+    <div class="muted tiny center">Kalo web · v41</div>
   </div>`;
 }
 
