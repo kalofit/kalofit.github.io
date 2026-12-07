@@ -618,6 +618,9 @@ const PET_ITEMS = [
 const PET_COIN = { log: 5, target: 10, protein: 5, workout: 10, weigh: 3, week: 25 };
 const COIN_WHY = { log: ['Logged your day', 'תיעדת את היום'], target: ['Calories on target (90–110%)', 'קלוריות ביעד (90–110%)'], protein: ['Hit your protein goal', 'הגעת ליעד החלבון'],
   workout: ['Worked out', 'התאמנת'], weigh: ['Weighed in', 'נשקלת'], week: ['7 days in a row bonus', 'בונוס 7 ימים ברצף'] };
+// the app owner's account (Firebase user id, not an email) has unlimited coins
+const COIN_VIP = ['e0FzKM06A4U8Lu6oOVHRIKU4JMl2'];
+const coinTxt = (c) => (c.vip ? '∞' : grouped(c.bal));
 // counted from the day the pet was adopted, from the real log (so it can't be gamed by tapping)
 function petCoins() {
   const p = D.profile, goal = p.calorieGoal || 2000, pgoal = p.proteinG || 0, td = today(), from = D.pet?.born || td;
@@ -631,7 +634,8 @@ function petCoins() {
     if (wk.has(d)) L.push('workout'); if (wt.has(d)) L.push('weigh');
     earned += L.reduce((a, k) => a + PET_COIN[k], 0); if (d === td) todayL = L;
   }
-  return { earned, bal: Math.max(0, earned - (D.pet?.spent || 0)), today: todayL, todaySum: todayL.reduce((a, k) => a + PET_COIN[k], 0) };
+  const vip = COIN_VIP.includes(CLOUD.user?.uid);
+  return { earned, vip, bal: vip ? 1e9 : Math.max(0, earned - (D.pet?.spent || 0)), today: todayL, todaySum: todayL.reduce((a, k) => a + PET_COIN[k], 0) };
 }
 const priceOf = (id) => (id.startsWith('scene:') ? PET_SCENES.find((x) => x[0] === id.slice(6))?.[4] : petItem(id)?.[4]) ?? 0;
 const ownName = (id) => { const x = id.startsWith('scene:') ? PET_SCENES.find((y) => y[0] === id.slice(6)) : petItem(id); return x ? (he ? x[2] : x[1]) : id; };
@@ -726,7 +730,7 @@ function petCard() {
   const nextUp = [...PET_ITEMS.map((x) => x[0]), ...PET_SCENES.map((x) => 'scene:' + x[0])].filter((id) => !petOwns(id)).sort((p, q) => priceOf(p) - priceOf(q))[0];
   const bar = (ic, l, v, c) => `<div class="pstat"><span class="pl">${ic} ${l}</span><span class="pb"><i style="width:${Math.round(v)}%;background:${c}"></i></span><span class="pv">${Math.round(v)}</span></div>`;
   const stage = { young: pg(t('Pup', 'גור'), t('Pup', 'גורה')), adult: pg(t('Grown', 'בוגר'), t('Grown', 'בוגרת')), legend: pg(t('Legend', 'אגדי'), t('Legend', 'אגדית')) }[s.stage];
-  const em = PM?.SPECIES?.[D.pet.look.kind]?.e || '🐾';
+  const em = PET_EMOJI[D.pet.look.kind] || PM?.SPECIES?.[D.pet.look.kind]?.e || '🐾';
   return `<div class="card pet-card${U.petDemo ? ' demo' : ''}">
     <div class="row between"><div class="grow"><div class="over">KALO PET · ${stage}${U.petDemo ? ' · DEMO' : ''}</div><h2>${em} ${n} <span class="plv">${t('Lv', 'רמה')} ${s.level}</span></h2></div>
       <button class="iconbtn" data-a="petDesign" aria-label="${t('Customize', 'עיצוב')}">🎨</button></div>
@@ -735,7 +739,7 @@ function petCard() {
     <div class="pstats">${bar('❤️', t('Health', 'בריאות'), s.health, 'var(--danger)')}${bar('😊', t('Mood', 'מצב רוח'), s.mood * 100, 'var(--accent)')}
       ${bar('💪', t('Fitness', 'כושר'), s.muscle * 100, 'var(--lilac)')}${bar('⚖️', t('Shape', 'גזרה'), (1 - s.fat) * 100, 'var(--mint)')}</div>
     <div class="pxp"><span class="pb"><i style="width:${Math.round((U.petDemo ? 0.6 : s.prog) * 100)}%"></i></span><span class="tiny muted">${U.petDemo ? t('Demo mode — not your real data', 'מצב דמו — לא הנתונים האמיתיים שלך') : t(`${s.next} XP to level ${s.level + 1}`, `עוד ${s.next} נק׳ לרמה ${s.level + 1}`)}</span></div>
-    ${U.petDemo ? '' : `<button class="pnext" data-a="petCoins"><span>🪙 <b>${grouped(coins.bal)}</b> ${t('coins', 'מטבעות')} · ${t('today', 'היום')} <b class="pgain">+${coins.todaySum}</b></span>${nextUp ? `<span class="muted">${t('Next', 'הבא')}: ${esc(ownName(nextUp))} · 🪙 ${priceOf(nextUp)}</span><span class="pb"><i style="width:${Math.round(Math.min(1, coins.bal / priceOf(nextUp)) * 100)}%"></i></span>` : `<span class="muted">${t('You own everything! 👑', 'יש לך הכול! 👑')}</span>`}</button>`}
+    ${U.petDemo ? '' : `<button class="pnext" data-a="petCoins"><span>🪙 <b>${coinTxt(coins)}</b> ${t('coins', 'מטבעות')} · ${t('today', 'היום')} <b class="pgain">+${coins.todaySum}</b></span>${nextUp ? `<span class="muted">${t('Next', 'הבא')}: ${esc(ownName(nextUp))} · 🪙 ${priceOf(nextUp)}</span><span class="pb"><i style="width:${Math.round(Math.min(1, coins.bal / priceOf(nextUp)) * 100)}%"></i></span>` : `<span class="muted">${t('You own everything! 👑', 'יש לך הכול! 👑')}</span>`}</button>`}
     <div class="row wrap" style="gap:8px;margin-top:10px"><button class="pill" data-a="petDesign">🛍️ ${t('Shop & wear', 'חנות ולבוש')}</button>
       <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
 }
@@ -756,7 +760,7 @@ function petStudio() {
   const previewing = !adopt && (d.acc.some((x) => !petOwns(x.id)) || !petOwns('scene:' + (d.scene || 'meadow')));
   let body = `<div id="pet-prev" class="pet-slot pet-prev" data-noswipe><div class="pet-load"><div class="spinner"></div></div></div>
     ${previewing ? `<div class="ppreview">👀 ${t('Preview only — buy it with coins to keep it. Anything not bought comes off when you save.', 'תצוגה מקדימה בלבד — קונים במטבעות כדי לשמור. מה שלא נקנה יורד בשמירה.')}</div>` : ''}
-    ${adopt ? '' : `<div class="row between pcoins"><span>🪙 <b>${grouped(coins.bal)}</b> ${t('coins', 'מטבעות')}</span><button class="link small" data-a="petCoins">${t('How do I earn?', 'איך מרוויחים?')}</button></div>
+    ${adopt ? '' : `<div class="row between pcoins"><span>🪙 <b>${coinTxt(coins)}</b> ${t('coins', 'מטבעות')}</span><button class="link small" data-a="petCoins">${t('How do I earn?', 'איך מרוויחים?')}</button></div>
     <div class="ptabs" role="tablist">${tabs.map(([k, l]) => `<button class="pill ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}" data-a="psTab" data-arg="${k}">${l}</button>`).join('')}</div>`}`;
   if (adopt) {
     body += `<div class="pwarn">⚠️ ${t('You choose once: after adopting, the animal, breed and gender can’t be changed. Things to wear and worlds are bought later with coins you earn.', 'בוחרים פעם אחת: אחרי האימוץ אי אפשר להחליף את החיה, הגזע או המין. פריטים ועולמות קונים אחר כך במטבעות שמרוויחים.')}</div>
@@ -816,7 +820,7 @@ Object.assign(ACT, {
     save(); toast(t(`🎉 ${ownName(id)} is yours!`, `🎉 ${ownName(id)} שלך!`)); return psRender(); },
   petCoins() {
     const c = petCoins(), row = (k) => `<div class="pcoinrow ${c.today.includes(k) ? 'got' : ''}"><span>${c.today.includes(k) ? '✅' : '⬜'} ${t(...COIN_WHY[k])}</span><b>+${PET_COIN[k]}</b></div>`;
-    dialog(t('🪙 Coins', '🪙 מטבעות'), `<div class="center" style="margin-bottom:10px"><div style="font-size:34px;font-weight:900">🪙 ${grouped(c.bal)}</div><div class="muted small">${t(`Earned today: +${c.todaySum}`, `הרווחת היום: ‎+${c.todaySum}`)}</div></div>
+    dialog(t('🪙 Coins', '🪙 מטבעות'), `<div class="center" style="margin-bottom:10px"><div style="font-size:34px;font-weight:900">🪙 ${coinTxt(c)}</div><div class="muted small">${t(`Earned today: +${c.todaySum}`, `הרווחת היום: ‎+${c.todaySum}`)}</div></div>
       <div class="over">${t('Earn every day you keep it up', 'מרוויחים כל יום שמתמידים')}</div>${['log', 'target', 'protein', 'workout', 'weigh', 'week'].map(row).join('')}
       <div class="muted tiny" style="margin-top:10px">${t('Coins count from your real log since you adopted your pet. A day counts with at least 2 foods and half your calories. Spend them on things to wear and new worlds — you can preview anything first.', 'המטבעות נספרים מהתיעוד האמיתי שלך מאז האימוץ. יום נחשב עם לפחות 2 מאכלים וחצי מהקלוריות. קונים בהם פריטים ועולמות חדשים — ואפשר לראות כל דבר בתצוגה מקדימה קודם.')}</div>`,
       [...(U.ps ? [] : [{ label: t('🛍️ Shop', '🛍️ לחנות'), fn: () => ACT.petDesign('items') }]), { label: t('Got it', 'הבנתי'), cls: 'accent', fn: () => { if (U.ps) { petStudio(); return 'skip'; } } }]);
@@ -1255,7 +1259,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v39</div>
+    <div class="muted tiny center">Kalo web · v40</div>
   </div>`;
 }
 
