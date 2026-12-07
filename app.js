@@ -391,7 +391,7 @@ function render() {
   // screen change: the old screen leaves (a picture of it) while the new one comes in
   let kind = '';
   if (lastScroll.key && lastScroll.key !== sk && !noAnim) {
-    kind = deep && !lastScroll.deep ? (U.find ? 'up' : 'push') : !deep && lastScroll.deep ? (lastScroll.find ? 'down' : 'pop')
+    kind = deep && !lastScroll.deep ? (U.find ? 'up' : 'push') : !deep && lastScroll.deep ? (lastScroll.find ? (keyboardUp() ? 'fade' : 'down') : 'pop')
       : !deep && lastScroll.tab && lastScroll.tab !== key ? (TABS.indexOf(key) > TABS.indexOf(lastScroll.tab) ? 'next' : 'prev') : 'fade';
     if (!REDUCED.matches) ghost(kind);
   }
@@ -410,6 +410,9 @@ function render() {
 }
 
 const TABS = ['home', 'workouts', 'progress', 'settings'];
+// the on-screen keyboard shrinks the page on Android: remember the full height to tell
+let fullH = innerHeight; addEventListener('resize', () => { if (innerHeight > fullH) fullH = innerHeight; });
+const keyboardUp = () => innerHeight < fullH - 120 || (window.visualViewport && visualViewport.height < fullH - 120) || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
 let noAnim = false; // a finger swipe already did the animation
 
 // ---- swipe left / right between the tabs; the page follows the finger ----
@@ -931,7 +934,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v36</div>
+    <div class="muted tiny center">Kalo web · v37</div>
   </div>`;
 }
 
@@ -1353,7 +1356,7 @@ Object.assign(ACT, {
   nfRescan(po) { U.dialog = null; openScanner(!!po); return 'skip'; },
   tab(a) { U.tab = a; if (a === 'home') U.day = U.day || today(); },
   day(a) { U.day = a; },
-  openAdd() { U.sheet = null; U.find = { q: '', online: null }; setTimeout(() => $('#find-q')?.focus({ preventScroll: true }), REDUCED.matches ? 30 : 400); },
+  openAdd() { U.sheet = null; U.find = { q: '', online: null }; },
   closeSheet() { U.sheet = null; },
   snapMeal() { U.sheet = null; startAiScan(true, false); },
   galleryMeal() { U.sheet = null; startAiScan(false, false); },
