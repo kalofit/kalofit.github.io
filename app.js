@@ -390,7 +390,7 @@ function render() {
   const sk = key + !!U.review + !!U.editor + !!U.common + !!U.find;
   // screen change: the old screen leaves (a picture of it) while the new one comes in
   let kind = '';
-  if (lastScroll.key && lastScroll.key !== sk) {
+  if (lastScroll.key && lastScroll.key !== sk && !noAnim) {
     kind = deep && !lastScroll.deep ? 'push' : !deep && lastScroll.deep ? 'pop'
       : !deep && lastScroll.tab && lastScroll.tab !== key ? (TABS.indexOf(key) > TABS.indexOf(lastScroll.tab) ? 'next' : 'prev') : 'fade';
     if (!REDUCED.matches) ghost(kind);
@@ -409,6 +409,60 @@ function render() {
 }
 
 const TABS = ['home', 'workouts', 'progress', 'settings'];
+let noAnim = false; // a finger swipe already did the animation
+
+// ---- swipe left / right between the tabs; the page follows the finger ----
+let SW = null, swiping = false;
+const TAB_SCREEN = () => ({ home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings });
+const swipeOK = (e) => D.profile && !U.ob && !U.review && !U.editor && !U.common && !U.find && !U.sheet && !U.dialog && !U.busy && !U.viewer && !U.scanner && !swiping
+  && !e.target.closest('input, textarea, select, .daystrip, .pills, .themes, .nav, .scrim, [data-noswipe]');
+document.addEventListener('touchstart', (e) => {
+  SW = null;
+  if (e.touches.length !== 1 || !swipeOK(e)) return;
+  const p = e.touches[0]; SW = { x: p.clientX, y: p.clientY, t: performance.now(), on: false, dx: 0, side: 0 };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!SW) return;
+  const p = e.touches[0], dx = p.clientX - SW.x, dy = p.clientY - SW.y;
+  if (!SW.on) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.2) { SW = null; return; } // that's a scroll
+    SW.on = true; SW.cur = $('#app').firstElementChild; SW.cur.className = 'screen'; SW.w = innerWidth; SW.x = p.clientX; SW.t = performance.now();
+    return;
+  }
+  e.preventDefault();
+  const sign = dx >= 0 ? 1 : -1;
+  if (SW.side !== sign) { // build the tab that's coming in from that side
+    SW.side = sign; SW.nb?.remove(); SW.nb = null;
+    const dir = document.documentElement.dir === 'rtl' ? -1 : 1;
+    SW.target = TABS[TABS.indexOf(U.tab) - sign * dir] || null;
+    if (SW.target) {
+      const nb = document.createElement('div'); nb.className = 'swipe-nb'; nb.setAttribute('aria-hidden', 'true');
+      nb.innerHTML = `<div class="leaver-in">${TAB_SCREEN()[SW.target]()}</div>`; document.body.appendChild(nb); hydrateImages(); SW.nb = nb;
+    }
+  }
+  SW.vx = (dx - SW.dx) / Math.max(1, performance.now() - (SW.lt || SW.t)); SW.lt = performance.now();
+  SW.dx = SW.target ? dx : dx * 0.25; // nothing there: a little rubber band
+  SW.cur.style.transform = `translateX(${SW.dx}px)`;
+  if (SW.nb) SW.nb.style.transform = `translateX(${SW.dx - sign * SW.w}px)`;
+}, { passive: false });
+const swipeDone = () => {
+  const s = SW; SW = null; if (!s?.on) return;
+  const sign = s.side, go = s.target && (Math.abs(s.dx) > s.w * 0.28 || (Math.abs(s.vx || 0) > 0.35 && Math.sign(s.vx) === sign && Math.abs(s.dx) > 24));
+  const ms = Math.round(go ? Math.max(160, Math.min(320, (s.w - Math.abs(s.dx)) / Math.max(1.2, Math.abs(s.vx || 0)))) : 260);
+  const tr = `transform ${ms}ms cubic-bezier(.2,.8,.2,1)`;
+  swiping = true;
+  s.cur.style.transition = tr; if (s.nb) s.nb.style.transition = tr;
+  s.cur.style.transform = `translateX(${go ? sign * s.w : 0}px)`;
+  if (s.nb) s.nb.style.transform = `translateX(${go ? 0 : -sign * s.w}px)`;
+  setTimeout(() => {
+    if (go) { U.tab = s.target; noAnim = true; render(); noAnim = false; }
+    else { s.cur.style.transition = ''; s.cur.style.transform = ''; }
+    s.nb?.remove(); swiping = false;
+  }, ms + 10);
+};
+document.addEventListener('touchend', swipeDone);
+document.addEventListener('touchcancel', swipeDone);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 // a still copy of the screen that is leaving, animated away on top of / under the new one
 function ghost(kind) {
@@ -864,7 +918,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v32</div>
+    <div class="muted tiny center">Kalo web · v33</div>
   </div>`;
 }
 
