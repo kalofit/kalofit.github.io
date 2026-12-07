@@ -253,7 +253,7 @@ function accountCard() {
         <div class="grow"><div class="bold ellipsis">${esc(u.displayName || '')}</div><div class="muted tiny ellipsis">${esc(u.email || '')}</div></div></div>
        <div class="small" style="margin-top:10px">${{ synced: t('✅ Synced', '✅ מסונכרן'), syncing: t('🔄 Syncing…', '🔄 מסנכרן…'), error: t('⚠️ Couldn’t sync — will retry', '⚠️ הסנכרון נכשל — ננסה שוב'), off: '' }[CLOUD.status] || ''}</div>
        <div class="muted tiny" style="margin-top:4px">${t('Progress photos stay on this device.', 'תמונות ההתקדמות נשארות במכשיר הזה.')}</div>
-       ${/android/i.test(navigator.userAgent) ? `<button class="btn ghost" id="widget-btn" style="margin-top:12px" data-a="connectWidget">📱 ${t('Home-screen widget', 'ווידג׳ט למסך הבית')}</button>` : ''}
+       ${IN_APP ? `<button class="btn ghost" id="widget-btn" style="margin-top:12px" data-a="connectWidget">📱 ${t('Home-screen widget', 'ווידג׳ט למסך הבית')}</button>` : ''}
        <div class="row between" style="padding-top:10px"><button class="link muted small" data-a="signOut">${t('Sign out', 'התנתקות')}</button>
        <button class="link danger small" data-a="deleteAccount">${t('Delete my account', 'מחיקת החשבון')}</button></div>`;
   return `<div class="card" id="acct-card"><div class="row" style="margin-bottom:10px"><span style="font-size:18px">☁️</span><h2>${t('Account & backup', 'חשבון וגיבוי')}</h2></div>${inner}</div>`;
@@ -261,12 +261,14 @@ function accountCard() {
 const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" style="background:#fff;border-radius:50%;padding:2px"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>';
 // a new day (or numbers changed elsewhere): refresh the widget's summary when Kalo is opened again
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedulePush(); });
-const WIDGET_PKG = 'com.kalofit.app', APK_URL = 'https://kalofit.github.io/Kalo.apk';
+const WIDGET_PKG = 'com.kalofit.app';
+// the widget button shows only inside the Kalo Android app (it opens Kalo with an android-app:// referrer)
+const IN_APP = (() => { try { if (document.referrer.startsWith('android-app://' + WIDGET_PKG)) sessionStorage.kaloApp = 1; return !!sessionStorage.kaloApp; } catch { return false; } })();
 function connectWidgetNow() {
   const u = CLOUD.user; if (!u?.refreshToken) return 'skip';
   push(); // make sure today's numbers are up there
-  // opens the Kalo Android app and hands it this account's sign-in; without the app, downloads it
-  location.href = `intent://connect#Intent;scheme=kalofit;package=${WIDGET_PKG};S.uid=${encodeURIComponent(u.uid)};S.rt=${encodeURIComponent(u.refreshToken)};S.browser_fallback_url=${encodeURIComponent(APK_URL)};end`;
+  // hands this account's sign-in to the Kalo Android app's widget
+  location.href = `intent://connect#Intent;scheme=kalofit;package=${WIDGET_PKG};S.uid=${encodeURIComponent(u.uid)};S.rt=${encodeURIComponent(u.refreshToken)};end`;
   return 'skip';
 }
 function refreshAccount() { const el = $('#acct-card'); if (el) el.outerHTML = accountCard(); }
@@ -791,7 +793,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v29</div>
+    <div class="muted tiny center">Kalo web · v30</div>
   </div>`;
 }
 
