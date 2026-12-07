@@ -239,16 +239,11 @@ body { overflow-x: clip; }
 /* the arriving screen */
 .vt-next { animation: tab-in-next .34s var(--ease) both; }
 .vt-prev { animation: tab-in-prev .34s var(--ease) both; }
-/* the arriving page's cards: one tiny nudge, all together */
-@keyframes settle { from { transform: translateX(calc(var(--sd) * 4px)) } }
-.vt-next > *, .vt-prev > *, .settle > * { animation: settle .5s var(--ease) backwards; }
-.vt-next { --sd: var(--dir); } .vt-prev { --sd: calc(-1 * var(--dir)); }
-/* + : the add page rises from the bottom over a still page, and drops back down */
+/* + : the add page rises from the bottom over the page, which doesn't move at all, and drops back down */
 @keyframes up-in { from { transform: translateY(100vh) } }
 @keyframes down-out { to { transform: translateY(100vh) } }
 .vt-up { position: relative !important; z-index: 6; background: var(--bg); min-height: 100vh; animation: up-in .42s var(--ease) both; box-shadow: 0 -10px 40px rgba(0,0,0,.35); will-change: transform; }
 .g-up { z-index: 4; }
-.g-up::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.3); opacity: 0; animation: dim .42s var(--ease) forwards; }
 .g-down { z-index: 30; animation: down-out .38s cubic-bezier(.4,0,.6,1) forwards; box-shadow: 0 -10px 40px rgba(0,0,0,.35); }
 .vt-push { position: relative !important; z-index: 6; background: var(--bg); min-height: 100vh; animation: push-in .5s var(--ease) both; box-shadow: 0 0 30px rgba(0,0,0,.35); will-change: transform; }
 .vt-pop { position: relative; animation: pop-in .45s var(--ease) both; }

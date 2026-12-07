@@ -459,7 +459,7 @@ const swipeDone = () => {
   s.cur.style.transform = `translateX(${go ? sign * s.w : 0}px)`;
   if (s.nb) s.nb.style.transform = `translateX(${go ? 0 : -sign * s.w}px)`;
   setTimeout(() => {
-    if (go) { U.tab = s.target; noAnim = true; render(); noAnim = false; const sc = $('#app').firstElementChild; sc?.style.setProperty('--sd', -sign); sc?.classList.add('settle'); }
+    if (go) { U.tab = s.target; noAnim = true; render(); noAnim = false; }
     swiping = false; swipeClean();
   }, ms + 10);
 };
@@ -477,8 +477,13 @@ function ghost(kind) {
   const old = $('#app')?.firstElementChild; if (!old) return;
   $$('.leaver').forEach((g) => g.remove());
   const w = document.createElement('div'); w.className = 'leaver g-' + kind; w.setAttribute('aria-hidden', 'true'); w.inert = true;
-  const inner = document.createElement('div'); inner.className = 'leaver-in'; inner.style.transform = `translateY(${-window.scrollY}px)`;
-  inner.appendChild(old.cloneNode(true)); w.appendChild(inner); document.body.appendChild(w);
+  // pinned to exactly where the real page is, so the copy never shifts by a pixel
+  const r = $('#app').getBoundingClientRect();
+  const inner = document.createElement('div'); inner.className = 'leaver-in';
+  inner.style.cssText = `position:absolute;left:${r.left}px;top:${r.top}px;width:${r.width}px;max-width:none;margin:0`;
+  inner.appendChild(old.cloneNode(true)); w.appendChild(inner);
+  if (kind === 'up') { const nav = $('#app .nav'); if (nav) w.appendChild(nav.cloneNode(true)); }
+  document.body.appendChild(w);
   setTimeout(() => w.remove(), 560);
 }
 // numbers count, rings and bars fill from where they were (or from zero the first time)
@@ -926,7 +931,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v35</div>
+    <div class="muted tiny center">Kalo web · v36</div>
   </div>`;
 }
 
