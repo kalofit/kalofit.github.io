@@ -395,6 +395,7 @@ function render() {
       : !deep && lastScroll.tab && lastScroll.tab !== key ? (TABS.indexOf(key) > TABS.indexOf(lastScroll.tab) ? 'next' : 'prev') : 'fade';
     if (!REDUCED.matches) ghost(kind);
   }
+  if (!SW?.on && !swiping) $$('.swipe-nb').forEach((n) => n.remove());
   app.innerHTML = html;
   renderOv();
   hydrateImages();
@@ -417,6 +418,7 @@ const TAB_SCREEN = () => ({ home: renderHome, workouts: renderWorkouts, progress
 const swipeOK = (e) => D.profile && !U.ob && !U.review && !U.editor && !U.common && !U.find && !U.sheet && !U.dialog && !U.busy && !U.viewer && !U.scanner && !swiping
   && !e.target.closest('input, textarea, select, .daystrip, .pills, .themes, .nav, .scrim, [data-noswipe]');
 document.addEventListener('touchstart', (e) => {
+  if (SW?.on) { swipeDone(); return; } // a second finger: settle the page, don't leave it half-way
   SW = null;
   if (e.touches.length !== 1 || !swipeOK(e)) return;
   const p = e.touches[0]; SW = { x: p.clientX, y: p.clientY, t: performance.now(), on: false, dx: 0, side: 0 };
@@ -430,7 +432,8 @@ document.addEventListener('touchmove', (e) => {
     SW.on = true; SW.cur = $('#app').firstElementChild; SW.cur.className = 'screen'; SW.w = innerWidth; SW.x = p.clientX; SW.t = performance.now();
     return;
   }
-  e.preventDefault();
+  if (e.cancelable) e.preventDefault();
+  if (!SW.cur.isConnected) { SW.cur = $('#app').firstElementChild; SW.cur.className = 'screen'; }
   const sign = dx >= 0 ? 1 : -1;
   if (SW.side !== sign) { // build the tab that's coming in from that side
     SW.side = sign; SW.nb?.remove(); SW.nb = null;
@@ -456,11 +459,16 @@ const swipeDone = () => {
   s.cur.style.transform = `translateX(${go ? sign * s.w : 0}px)`;
   if (s.nb) s.nb.style.transform = `translateX(${go ? 0 : -sign * s.w}px)`;
   setTimeout(() => {
-    if (go) { U.tab = s.target; noAnim = true; render(); noAnim = false; }
-    else { s.cur.style.transition = ''; s.cur.style.transform = ''; }
-    s.nb?.remove(); swiping = false;
+    if (go) { U.tab = s.target; noAnim = true; render(); noAnim = false; const sc = $('#app').firstElementChild; sc?.style.setProperty('--sd', -sign); sc?.classList.add('settle'); }
+    swiping = false; swipeClean();
   }, ms + 10);
 };
+// no half-moved page or stray copy is ever left behind
+function swipeClean() {
+  $$('.swipe-nb').forEach((n) => n.remove());
+  const cur = $('#app')?.firstElementChild; if (cur) { cur.style.transition = ''; cur.style.transform = ''; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { SW = null; swiping = false; swipeClean(); } });
 document.addEventListener('touchend', swipeDone);
 document.addEventListener('touchcancel', swipeDone);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
@@ -918,7 +926,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v33</div>
+    <div class="muted tiny center">Kalo web · v34</div>
   </div>`;
 }
 
