@@ -411,3 +411,20 @@ body { overflow-x: clip; }
 .exsteps { margin: 6px 0 0; padding-inline-start: 22px; }
 .exsteps li { margin: 6px 0; line-height: 1.45; }
 .extip { margin-top: 12px; padding: 10px 12px; border-radius: 16px; background: color-mix(in srgb, var(--mint) 16%, transparent); font-size: 14px; line-height: 1.45; }
+
+/* ---------- pet coins & shop ---------- */
+.pgain { color: var(--mint); }
+.pcoins { margin: 8px 2px 4px; font-size: 15px; }
+.pbuy { flex: none; padding: 8px 12px; border-radius: 12px; font-weight: 800; background: color-mix(in srgb, #ffc83d 22%, transparent); color: var(--text); white-space: nowrap; }
+.pbuy.sure { background: #ffc83d; color: #2a1d00; }
+.pbuy:disabled { opacity: .55; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.pitem .chip.grow { flex: 1; min-width: 0; }
+.ppreview, .pwarn { margin: 8px 0 4px; padding: 9px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; background: color-mix(in srgb, #ffc83d 16%, transparent); }
+.pwarn { margin-bottom: 12px; }
+.pscn { position: relative; }
+.pscn em { font-style: normal; font-size: 10px; color: var(--muted); }
+.pworldbuy { margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--card2); gap: 8px; }
+.plocked { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 16px; background: var(--card2); }
+.plocked .pe { font-size: 34px; }
+.pcoinrow { display: flex; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.pcoinrow.got b { color: var(--mint); }

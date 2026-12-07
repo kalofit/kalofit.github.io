@@ -100,7 +100,7 @@ export const SPECIES = {
   } },
   penguin: { n: ['Penguin', 'פינגווין'], e: '🐧', base: { rig: 'bird', body: [0.19, 0.24, 0.18], bodyY: 0.29, head: 0.15, beak: 'cone', tail: 'none', eyes: { x: 0.4, y: 0.15, s: 0.22 }, wingC: 'main', bodyPat: 'tux', headPat: 'muzzle', eye: '#1a1210' }, v: {
     emperor: { n: ['Emperor', 'קיסרי'], main: '#262a33', second: '#ffffff', third: '#ffb02e', beakC: '#ffb02e', feetC: '#ffb02e' },
-    blue: { n: ['Little blue', 'כחלחל'], main: '#4f6fa6', second: '#ffffff', third: '#ff9a3c', beakC: '#3a3a3a', feetC: '#f2a0b0' },
+    adelie: { n: ['Adélie', 'אדלי'], main: '#1c1f26', second: '#ffffff', third: '#2a2a2a', beakC: '#2a2a2a', feetC: '#f2a0b0' },
   } },
 };
 
