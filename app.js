@@ -755,6 +755,7 @@ function renderWorkouts() {
         ${minW ? `<span>⏱️ ${grouped(minW)} ${t('cardio min', 'דק׳ אירובי')}</span><span>🔥 ${grouped(kcalW)} ${t('kcal burned', 'קק״ל נשרפו')}</span>` : ''}</div>
       <div class="bold">${msg}</div></div>
     <button class="btn" data-a="newWorkout">＋ ${t('New workout', 'אימון חדש')}</button>
+    <button class="btn ghost" data-a="exGuide">📖 ${t('Exercise guide · how to & muscles', 'מדריך תרגילים · ביצוע ושרירים')}</button>
     ${list.length ? list.map((w) => `<div class="card tap" data-a="editWorkout" data-arg="${w.id}">
       <div class="row"><div class="emoji">${wEmoji(w.name)}</div><div class="grow"><div class="bold ellipsis">${esc(w.name)}</div>
         <div class="muted tiny">${esc(w.date === today() ? t('Today', 'היום') : dfmt(w.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${w.minutes ? ` · ${w.minutes} ${t('min', 'דק׳')}` : ''}</div></div>
@@ -782,7 +783,7 @@ function renderEditor() {
     <h2 style="margin-top:6px">${t('Exercises', 'תרגילים')}</h2>
     ${e.exercises.map((ex, i) => ex.cardio ? cardioCard(ex, i) : `<div class="card tight">
       <div class="row"><span class="num">${i + 1}</span><div class="grow">${field('', `editor.exercises.${i}.name`, ex.name, { type: 'text', ph: t('Exercise', 'תרגיל') })}</div>
-        ${moveBtns(i)}<button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
+        ${infoBtn(ex)}${moveBtns(i)}<button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
       <div class="setrow muted tiny" style="margin-top:10px"><span class="center">${t('Set', 'סט')}</span><span class="center">${t('Reps', 'חזרות')}</span><span class="center">${t('Weight (kg)', 'משקל (ק״ג)')}</span><span></span></div>
       ${ex.sets.map((s, j) => `<div class="setrow"><span class="accent xbold center">${j + 1}</span>
         <input inputmode="numeric" data-bind="editor.exercises.${i}.sets.${j}.reps" value="${esc(s.reps)}">
@@ -807,29 +808,69 @@ function cardioCard(ex, i) {
   const est = cardioKcal(ex);
   return `<div class="card tight">
     <div class="row"><span class="num">${i + 1}</span><div class="emoji" style="width:38px;height:38px;font-size:20px">${c[3]}</div><div class="grow bold">${esc(ex.name)}</div>
-      ${moveBtns(i)}<button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
+      ${infoBtn(ex)}${moveBtns(i)}<button class="iconbtn" data-a="rmExercise" data-arg="${i}">✕</button></div>
     <div class="row" style="gap:8px;margin-top:8px">
       ${field(t('Minutes', 'דקות'), `editor.exercises.${i}.minutes`, ex.minutes, { type: 'int' })}
       ${c[5] ? field(distLabel(c[5]), `editor.exercises.${i}.dist`, ex.dist, {}) : ''}
       ${field(t('kcal', 'קק״ל'), `editor.exercises.${i}.kcal`, ex.kcal, { type: 'int', ph: est ? '≈ ' + est : t('auto', 'אוטו׳') })}</div>
     <div class="muted tiny" style="margin-top:6px">${t('Leave calories empty and Kalo estimates them from time and your weight.', 'השאירו קלוריות ריקות ו-Kalo יחשב לפי הזמן והמשקל שלכם.')}</div></div>`;
 }
-function exercisePicker() {
+let exQ = ''; // the picker's search, kept while peeking at an exercise's info
+function exercisePicker(browse = false, keep = false) {
+  if (!keep) exQ = '';
+  const ctx = browse ? 'b' : 'p';
+  const row = (label, add, info) => `<div class="exrow">${browse ? `<button class="nm" data-a="exInfo" data-arg="${info}">${label}</button>` : `<button class="nm" ${add}>${label}</button>`}<button class="exi" data-a="exInfo" data-arg="${info}" aria-label="${t('How to do it', 'איך עושים')}">ⓘ</button></div>`;
   const list = () => {
-    const q = ($('#ex-q')?.value || '').trim();
+    const q = exQ.trim();
     const hit = (n) => !q || n.toLowerCase().includes(q.toLowerCase());
     const cardio = CARDIO.filter((c) => hit(c[1]) || hit(c[2]));
     // search matches English or Hebrew names, and the muscle group's name
-    const groups = EX_GROUPS.map((g) => ({ g, items: g.items.filter(([en, h]) => hit(en) || hit(h) || hit(g.en) || hit(g.he)).map(([en, h]) => (he ? h : en)) })).filter((x) => x.items.length);
+    const groups = EX_GROUPS.map((g) => ({ g, items: g.items.filter(([en, h]) => hit(en) || hit(h) || hit(g.en) || hit(g.he) || (q && exMus(en).some(hit))) })).filter((x) => x.items.length);
     const head = (txt) => `<div class="over" style="padding:10px 4px 2px">${txt}</div>`;
     const exact = [...EXERCISES.flat(), ...CARDIO.flatMap((c) => [c[1], c[2]])].some((n) => n.toLowerCase() === q.toLowerCase());
-    return (q && !exact ? `<button class="accent bold" data-a="addExercise" data-arg="${esc(q)}">＋ ${t(`Add “${esc(q)}”`, `הוספת ״${esc(q)}״`)}</button>` : '')
-      + groups.map(({ g, items }) => head(`${g.emoji} ${esc(he ? g.he : g.en)}`) + items.map((n) => `<button data-a="addExercise" data-arg="${esc(n)}">${esc(n)}</button>`).join('')).join('')
-      + (cardio.length ? head(t('🏃 Cardio · time & distance', '🏃 אירובי · זמן ומרחק')) + cardio.map((c) => `<button data-a="addCardio" data-arg="${c[0]}">${c[3]} ${esc(cardioName(c))}</button>`).join('') : '');
+    return (q && !exact && !browse ? `<button class="accent bold" data-a="addExercise" data-arg="${esc(q)}">＋ ${t(`Add “${esc(q)}”`, `הוספת ״${esc(q)}״`)}</button>` : '')
+      + groups.map(({ g, items }) => head(`${g.emoji} ${esc(he ? g.he : g.en)}`) + items.map(([en, h]) => row(esc(he ? h : en), `data-a="addExercise" data-arg="${esc(he ? h : en)}"`, esc(`s:${en}|${ctx}`))).join('')).join('')
+      + (cardio.length ? head(t('🏃 Cardio · time & distance', '🏃 אירובי · זמן ומרחק')) + cardio.map((c) => row(`${c[3]} ${esc(cardioName(c))}`, `data-a="addCardio" data-arg="${c[0]}"`, `c:${c[0]}|${ctx}`)).join('') : '')
+      + (browse && !groups.length && !cardio.length ? `<div class="muted center" style="padding:16px">${t('Nothing found', 'לא נמצא')}</div>` : '');
   };
-  LIVE.exq = () => { $('#ex-list').innerHTML = list(); };
-  dialog(t('Add exercise', 'הוספת תרגיל'), `${field('', '', '', { type: 'text', id: 'ex-q', live: 'exq', ph: t('Search or type a name', 'חיפוש או שם חדש') })}
-    <div id="ex-list" class="pick-list" style="max-height:44vh;overflow-y:auto;margin-top:8px">${list()}</div>`, [{ label: t('Close', 'סגירה'), fn: () => {} }]);
+  LIVE.exq = () => { exQ = $('#ex-q').value; $('#ex-list').innerHTML = list(); };
+  dialog(browse ? t('Exercise guide 📖', 'מדריך תרגילים 📖') : t('Add exercise', 'הוספת תרגיל'), `${browse ? `<p class="muted small" style="margin:-4px 0 8px">${t('Tap an exercise to see how to do it and which muscles it works.', 'הקישו על תרגיל כדי לראות איך עושים אותו ועל אילו שרירים הוא עובד.')}</p>` : ''}${field('', '', exQ, { type: 'text', id: 'ex-q', live: 'exq', ph: t('Search exercise or muscle', 'חיפוש תרגיל או שריר') })}
+    <div id="ex-list" class="pick-list" style="max-height:${browse ? 52 : 44}vh;overflow-y:auto;margin-top:8px">${list()}</div>`, [{ label: t('Close', 'סגירה'), fn: () => {} }]);
+}
+// the guide entry for an exercise: by its name in either language, or a cardio id
+function exLookup(name, cardio) {
+  if (cardio) { const c = CARDIO.find((x) => x[0] === cardio); return c && EXC[cardio] ? { key: `c:${cardio}`, name: cardioName(c), emoji: c[3], d: EXC[cardio] } : null; }
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return null;
+  const it = EXERCISES.find(([en, h]) => en.toLowerCase() === n || h.toLowerCase() === n);
+  if (it && EXI[it[0]]) return { key: `s:${it[0]}`, name: he ? it[1] : it[0], d: EXI[it[0]] };
+  const c = CARDIO.find((x) => x[1].toLowerCase() === n || x[2].toLowerCase() === n);
+  return c ? exLookup('', c[0]) : null;
+}
+const infoBtn = (ex) => { const x = exLookup(ex.name, ex.cardio); return x ? `<button class="iconbtn exi" data-a="exInfo" data-arg="${esc(x.key)}|e" aria-label="${t('How to do it', 'איך עושים')}">ⓘ</button>` : ''; };
+// the main muscles' names (both languages), so searching "biceps" finds curls
+const exMus = (en) => (EXI[en]?.[1] || '').split(' ').filter(Boolean).flatMap((m) => MUSCLES[m] || []);
+function exInfoDialog(arg) {
+  const [key, ctx] = String(arg).split('|');
+  const x = key.startsWith('c:') ? exLookup('', key.slice(2)) : exLookup(key.slice(2));
+  if (!x) return;
+  const [fig, prim, sec, sEn, sHe, tipEn, tipHe] = x.d;
+  const P = prim.split(' ').filter(Boolean), S = sec.split(' ').filter(Boolean);
+  const chips = (list, cls) => list.map((m) => `<span class="mchip ${cls}">${esc(t(...MUSCLES[m]))}</span>`).join('');
+  const steps = (he ? sHe : sEn).split('|');
+  const body = `${figSVG(fig)}
+    <div class="over" style="margin-top:14px">${t('Muscles worked', 'שרירים שעובדים')}</div>
+    <div class="exmus">${bodySVG(P, S)}<div class="exleg"><div class="muted tiny bold">${t('Main', 'עיקרי')}</div><div>${chips(P, 'p')}</div>
+      ${S.length ? `<div class="muted tiny bold" style="margin-top:8px">${t('Also helps', 'משני')}</div><div>${chips(S, 's')}</div>` : ''}</div></div>
+    <div class="over" style="margin-top:14px">${t('How to do it', 'איך עושים את זה')}</div>
+    <ol class="exsteps">${steps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol>
+    <div class="extip">💡 ${esc(he ? tipHe : tipEn)}</div>`;
+  const back = ctx === 'p' || ctx === 'b';
+  const add = ctx === 'p' ? [{ label: t('＋ Add to workout', '＋ הוספה לאימון'), cls: 'accent', fn: () => (key.startsWith('c:') ? ACT.addCardio(key.slice(2)) : ACT.addExercise(x.name)) }] : [];
+  dialog(`${x.emoji ? x.emoji + ' ' : ''}${x.name}`, body, [
+    ...(back ? [{ label: t('← Back', '→ חזרה'), fn: () => { exercisePicker(ctx === 'b', true); return 'skip'; } }] : []),
+    ...(add.length ? add : [{ label: t('Close', 'סגירה'), cls: back ? '' : 'accent', fn: () => {} }]),
+  ]);
 }
 
 // ============================ PROGRESS ============================
@@ -936,7 +977,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v38</div>
+    <div class="muted tiny center">Kalo web · v39</div>
   </div>`;
 }
 
@@ -1414,6 +1455,8 @@ Object.assign(ACT, {
   },
   edDate(d) { U.editor.date = d; },
   pickExercise() { exercisePicker(); setTimeout(() => $('#ex-q')?.focus(), 50); return 'skip'; },
+  exGuide() { exercisePicker(true); return 'skip'; },
+  exInfo(a) { exInfoDialog(a); return 'skip'; },
   addExercise(n) { U.editor.exercises.push({ name: n, sets: [{ reps: '10', kg: '' }] }); U.dialog = null; },
   addCardio(id) { const c = CARDIO.find((x) => x[0] === id); U.editor.exercises.push({ name: cardioName(c), cardio: id, minutes: '', dist: '', kcal: '' }); U.dialog = null; },
   quickName(q) {
