@@ -368,7 +368,12 @@ let lastScroll = {};
 function render() {
   applyLang(); applyTheme();
   const app = $('#app');
-  if (!D.profile || U.ob) { app.innerHTML = renderOnboarding(); $('#ov').innerHTML = renderOverlays(); hydrateImages(); syncBack(); return; }
+  if (!D.profile || U.ob) {
+    app.innerHTML = renderOnboarding(); renderOv(); hydrateImages();
+    const step = 'ob' + (U.ob?.step ?? 0);
+    if (lastScroll.key && lastScroll.key !== step) app.querySelector('.ob .body')?.classList.add('v-in');
+    lastScroll.key = step; syncBack(); return;
+  }
   const key = U.tab;
   const sc = window.scrollY;
   let html = '';
@@ -380,12 +385,27 @@ function render() {
     html = { home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings }[U.tab]() + renderNav();
   }
   app.innerHTML = html;
-  $('#ov').innerHTML = renderOverlays();
+  renderOv();
   hydrateImages();
+  const deep = !!(U.review || U.editor || U.common || U.find);
   const sk = key + !!U.review + !!U.editor + !!U.common + !!U.find;
-  if (lastScroll.key === sk) window.scrollTo(0, sc); else window.scrollTo(0, 0);
-  lastScroll.key = sk;
+  if (lastScroll.key === sk) window.scrollTo(0, sc);
+  else {
+    window.scrollTo(0, 0);
+    // small screen-change animation: full pages slide in, tabs (and going back) fade up
+    if (lastScroll.key) app.firstElementChild?.classList.add(deep && !lastScroll.deep ? 'v-in' : 'v-fade');
+  }
+  lastScroll.key = sk; lastScroll.deep = deep;
   syncBack();
+}
+
+// overlays animate in only when they open, not on every redraw while they're open
+let lastOv = '';
+function renderOv() {
+  const ov = $('#ov'), html = renderOverlays();
+  const k = [U.sheet, U.dialog && U.dialog.title, !!U.busy, !!U.viewer, !!U.scanner].join('|');
+  ov.classList.toggle('still', k === lastOv);
+  lastOv = k; ov.innerHTML = html;
 }
 
 function renderNav() {
@@ -771,7 +791,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v28</div>
+    <div class="muted tiny center">Kalo web · v29</div>
   </div>`;
 }
 

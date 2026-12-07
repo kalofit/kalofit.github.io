@@ -200,3 +200,20 @@ h3 { font-size: 17px; font-weight: 700; margin: 0; }
 @keyframes pop { from { transform: scale(.9); opacity: 0 } }
 @keyframes spin { to { transform: rotate(360deg) } }
 @keyframes scan { from { top: 0 } to { top: calc(100% - 4px) } }
+
+/* ---- gentle transitions ---- */
+@keyframes rise { from { opacity: 0; transform: translateY(8px) } }
+@keyframes slidein { from { opacity: 0; transform: translateX(var(--slide, 24px)) } }
+[dir=rtl] { --slide: -24px; }
+.v-fade > * { animation: rise .3s cubic-bezier(.2,.8,.3,1) both; }
+.v-fade > :nth-child(2) { animation-delay: .03s } .v-fade > :nth-child(3) { animation-delay: .06s }
+.v-fade > :nth-child(4) { animation-delay: .09s } .v-fade > :nth-child(5) { animation-delay: .12s }
+.v-fade > :nth-child(n+6) { animation-delay: .14s }
+.v-in { animation: slidein .26s cubic-bezier(.2,.8,.3,1) both; }
+#ov.still .scrim, #ov.still .sheet, #ov.still .dialog, #ov.still .busy { animation: none; }
+.nav-item { transition: color .2s; }
+.nav-item svg { transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+.nav-item.on svg { transform: translateY(-1px) scale(1.08); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
