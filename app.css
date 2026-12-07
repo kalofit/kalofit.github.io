@@ -239,15 +239,17 @@ body { overflow-x: clip; }
 /* the arriving screen */
 .vt-next { animation: tab-in-next .34s var(--ease) both; }
 .vt-prev { animation: tab-in-prev .34s var(--ease) both; }
-/* the cards of the arriving page lag a touch behind it and settle, a little more the lower they are */
-@keyframes settle { from { transform: translateX(calc(var(--sd) * var(--o, 14px))) } }
-.vt-next > :not(.nav), .vt-prev > :not(.nav), .settle > :not(.nav) { animation: settle .55s var(--ease) backwards; }
+/* the arriving page's cards: one tiny nudge, all together */
+@keyframes settle { from { transform: translateX(calc(var(--sd) * 4px)) } }
+.vt-next > *, .vt-prev > *, .settle > * { animation: settle .5s var(--ease) backwards; }
 .vt-next { --sd: var(--dir); } .vt-prev { --sd: calc(-1 * var(--dir)); }
-.vt-next > :nth-child(1), .vt-prev > :nth-child(1), .settle > :nth-child(1) { --o: 6px; }
-.vt-next > :nth-child(2), .vt-prev > :nth-child(2), .settle > :nth-child(2) { --o: 12px; }
-.vt-next > :nth-child(3), .vt-prev > :nth-child(3), .settle > :nth-child(3) { --o: 18px; }
-.vt-next > :nth-child(4), .vt-prev > :nth-child(4), .settle > :nth-child(4) { --o: 24px; }
-.vt-next > :nth-child(n+5), .vt-prev > :nth-child(n+5), .settle > :nth-child(n+5) { --o: 28px; }
+/* + : the add page rises from the bottom over a still page, and drops back down */
+@keyframes up-in { from { transform: translateY(100vh) } }
+@keyframes down-out { to { transform: translateY(100vh) } }
+.vt-up { position: relative !important; z-index: 6; background: var(--bg); min-height: 100vh; animation: up-in .42s var(--ease) both; box-shadow: 0 -10px 40px rgba(0,0,0,.35); will-change: transform; }
+.g-up { z-index: 4; }
+.g-up::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.3); opacity: 0; animation: dim .42s var(--ease) forwards; }
+.g-down { z-index: 30; animation: down-out .38s cubic-bezier(.4,0,.6,1) forwards; box-shadow: 0 -10px 40px rgba(0,0,0,.35); }
 .vt-push { position: relative !important; z-index: 6; background: var(--bg); min-height: 100vh; animation: push-in .5s var(--ease) both; box-shadow: 0 0 30px rgba(0,0,0,.35); will-change: transform; }
 .vt-pop { position: relative; animation: pop-in .45s var(--ease) both; }
 .vt-pop::after { content: ''; position: fixed; inset: 0; background: rgba(0,0,0,.28); opacity: 0; pointer-events: none; animation: undim .45s var(--ease) both; z-index: 20; }

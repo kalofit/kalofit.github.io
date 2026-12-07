@@ -391,7 +391,7 @@ function render() {
   // screen change: the old screen leaves (a picture of it) while the new one comes in
   let kind = '';
   if (lastScroll.key && lastScroll.key !== sk && !noAnim) {
-    kind = deep && !lastScroll.deep ? 'push' : !deep && lastScroll.deep ? 'pop'
+    kind = deep && !lastScroll.deep ? (U.find ? 'up' : 'push') : !deep && lastScroll.deep ? (lastScroll.find ? 'down' : 'pop')
       : !deep && lastScroll.tab && lastScroll.tab !== key ? (TABS.indexOf(key) > TABS.indexOf(lastScroll.tab) ? 'next' : 'prev') : 'fade';
     if (!REDUCED.matches) ghost(kind);
   }
@@ -404,7 +404,7 @@ function render() {
     window.scrollTo(0, 0);
     if (kind) app.firstElementChild?.classList.add('vt-' + kind);
   }
-  lastScroll.key = sk; lastScroll.deep = deep; if (!deep) lastScroll.tab = key;
+  lastScroll.key = sk; lastScroll.deep = deep; lastScroll.find = !!U.find && !U.review && !U.common; if (!deep) lastScroll.tab = key;
   tween();
   syncBack();
 }
@@ -926,7 +926,7 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v34</div>
+    <div class="muted tiny center">Kalo web · v35</div>
   </div>`;
 }
 
@@ -1348,7 +1348,7 @@ Object.assign(ACT, {
   nfRescan(po) { U.dialog = null; openScanner(!!po); return 'skip'; },
   tab(a) { U.tab = a; if (a === 'home') U.day = U.day || today(); },
   day(a) { U.day = a; },
-  openAdd() { U.sheet = null; U.find = { q: '', online: null }; setTimeout(() => $('#find-q')?.focus(), 60); },
+  openAdd() { U.sheet = null; U.find = { q: '', online: null }; setTimeout(() => $('#find-q')?.focus({ preventScroll: true }), REDUCED.matches ? 30 : 400); },
   closeSheet() { U.sheet = null; },
   snapMeal() { U.sheet = null; startAiScan(true, false); },
   galleryMeal() { U.sheet = null; startAiScan(false, false); },
