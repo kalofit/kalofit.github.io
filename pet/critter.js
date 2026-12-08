@@ -29,6 +29,7 @@ const BODY = {
   spots(g, w, h, c) { const r = seeded(7); for (let i = 0; i < 48; i++) blob(g, r() * w, h * (0.1 + r() * 0.8), 4 + r() * 6, 3 + r() * 5, c.second); },
   tabby(g, w, h, c) { BODY.belly(g, w, h, c); for (const mid of [0, 0.5, 1]) for (let k = -2; k <= 2; k++) stripe(g, (mid + k * 0.045) * w, h * 0.06, h * 0.62, c.third); },
   calico(g, w, h, c) { const r = seeded(11); for (let i = 0; i < 10; i++) blob(g, r() * w, h * (0.08 + r() * 0.55), 14 + r() * 18, 10 + r() * 12, i % 2 ? c.second : c.third, 2); },
+  brindle(g, w, h, c) { for (let k = 0; k < 30; k++) stripe(g, (k / 30) * w, h * 0.05, h * 0.66, c.third, 4); blob(g, w * 0.25, h * 0.78, w * 0.08, h * 0.22, c.second, 6); },
   tux(g, w, h, c) { blob(g, w * 0.25, h * 0.64, w * 0.15, h * 0.5, c.second, 4); },
 };
 const HEAD = {
@@ -42,6 +43,7 @@ const HEAD = {
   face(g, w, h) { for (const s of [-1, 1]) blob(g, w * (0.25 + s * 0.1), h * 0.5, w * 0.055, h * 0.15, '#ffffff', 3); },
   cap(g, w, h) { blob(g, w * 0.25, h * 0.18, w * 0.12, h * 0.2, '#ffe14b', 5); },
   budgie(g, w, h, c) { const r = seeded(5); g.save(); g.filter = 'blur(0.5px)'; g.strokeStyle = '#3a3a3a'; g.lineWidth = 2; for (let y = 0.05; y < 0.42; y += 0.07) { g.beginPath(); for (let x = 0; x <= w; x += 8) g.lineTo(x, h * y + Math.sin(x * 0.2) * 2); g.stroke(); } g.restore(); for (let i = -1; i <= 1; i++) blob(g, w * (0.25 + i * 0.03), h * 0.8, 3, 3, '#1d1d1d'); blob(g, w * 0.25, h * 0.92, w * 0.5, h * 0.12, c.main, 4); r(); },
+  pied(g, w, h, c) { for (const s of [-1, 1]) blob(g, w * (0.25 + s * 0.09), h * 0.4, w * 0.07, h * 0.18, c.second, 3); },
   cheeks(g, w, h, c) { for (const s of [-1, 1]) blob(g, w * (0.25 + s * 0.12), h * 0.6, w * 0.04, h * 0.08, c.third, 2); },
 };
 
@@ -56,6 +58,11 @@ export const SPECIES = {
     shiba: { n: ['Shiba', 'שיבה'], main: '#e08b3e', second: '#fbeedd', ears: 'pointy', tail: 'curl', tailTip: 'second', headPat: 'muzzle', bodyPat: 'belly', pawC: 'second' },
     dalmatian: { n: ['Dalmatian', 'דלמטי'], main: '#fbfbfb', second: '#1f1f22', snoutC: 'main', earC: 'second', bodyPat: 'spots', headPat: 'spots', tail: 'long' },
     corgi: { n: ['Corgi', 'קורגי'], main: '#e48a3b', second: '#ffffff', ears: 'pointy', earS: 1.35, tail: 'stub', bodyY: 0.22, body: [0.19, 0.16, 0.27], headPat: 'husky', bodyPat: 'belly', pawC: 'second' },
+    // French bulldog: bat ears, flat face, stocky, stub tail — in the real breed colours
+    frenchFawn: { n: ['French bulldog fawn', 'בולדוג צרפתי פאון'], main: '#d6a266', second: '#2b2420', third: '#f3e3cc', ears: 'bat', tail: 'stub', snout: [0.078, 0.062, 0.042], head: 0.225, headW: 1.12, body: [0.2, 0.18, 0.22], bodyY: 0.25, legR: 0.056, tongue: true, headPat: 'dark', earC: 'main' },
+    frenchCream: { n: ['French bulldog cream', 'בולדוג צרפתי קרם'], main: '#eee0c6', second: '#f9f3e8', third: '#d8c4a0', ears: 'bat', tail: 'stub', snout: [0.078, 0.062, 0.042], head: 0.225, headW: 1.12, body: [0.2, 0.18, 0.22], bodyY: 0.25, legR: 0.056, tongue: true, headPat: 'muzzle', bodyPat: 'belly' },
+    frenchBrindle: { n: ['French bulldog brindle', 'בולדוג צרפתי ברינדל'], main: '#3d322c', second: '#f1ebe2', third: '#5e4a3c', ears: 'bat', tail: 'stub', snout: [0.078, 0.062, 0.042], head: 0.225, headW: 1.12, body: [0.2, 0.18, 0.22], bodyY: 0.25, legR: 0.056, tongue: true, bodyPat: 'brindle', headPat: 'plain', snoutC: 'main' },
+    frenchPied: { n: ['French bulldog pied', 'בולדוג צרפתי פייד'], main: '#f7f4ef', second: '#2a2624', third: '#2a2624', ears: 'bat', tail: 'stub', snout: [0.078, 0.062, 0.042], head: 0.225, headW: 1.12, body: [0.2, 0.18, 0.22], bodyY: 0.25, legR: 0.056, tongue: true, bodyPat: 'calico', headPat: 'pied', earC: 'second', snoutC: 'main' },
     pug: { n: ['Pug', 'פאג'], main: '#e5cda4', second: '#2d2622', snout: [0.08, 0.065, 0.05], headPat: 'dark', earC: 'second', earS: 0.75, tail: 'curl', body: [0.2, 0.185, 0.24], tongue: true },
   } },
   cat: { n: ['Cat', 'חתול'], e: '🐱', base: CAT, v: {
@@ -231,6 +238,9 @@ export function buildCritter(look) {
         const e = ell(P(S.earC || 'main'), 0.05 * es, 0.12 * es, 0.085 * es); e.position.set(sd * 0.018, -0.085 * es, 0); piv.add(e); }
       else if (S.ears === 'round') { piv.position.set(sd * hr * 0.6 * hw, hr * 0.74, -hr * 0.08);
         piv.add(ell(P(S.earC || 'main'), 0.065 * es, 0.065 * es, 0.04 * es)); if (!S.patches) { const inn = ell(pal.pink, 0.036 * es, 0.036 * es, 0.02 * es); inn.position.z = 0.026 * es; piv.add(inn); } }
+      else if (S.ears === 'bat') { piv.position.set(sd * hr * 0.5 * hw, hr * 0.7, -hr * 0.06); piv.rotation.set(-0.06, 0, -sd * 0.34); // big, upright, rounded
+        const e = ell(P(S.earC || 'main'), 0.072 * es, 0.092 * es, 0.03 * es); e.position.y = 0.07 * es; piv.add(e);
+        const inn = ell(pal.pink, 0.034 * es, 0.05 * es, 0.012 * es); inn.position.set(0, 0.062 * es, 0.024 * es); piv.add(inn); }
       else if (S.ears === 'long') { piv.position.set(sd * hr * 0.32, hr * 0.8, -hr * 0.1); piv.rotation.set(-0.12, 0, -sd * 0.16);
         const e = ell(P(S.earC || 'main'), 0.048, 0.17, 0.03); e.position.y = 0.15; piv.add(e);
         const inn = ell(pal.pink, 0.03, 0.13, 0.012); inn.position.set(0, 0.15, 0.022); piv.add(inn); }
@@ -346,7 +356,7 @@ export function buildCritter(look) {
     // ears: back and down when sad, a twitch now and then
     A.tw -= dt; if (A.tw < 0) A.tw = 2.5 + Math.random() * 4; const tw = A.tw < 0.18 ? Math.sin(A.tw / 0.18 * Math.PI) * 0.35 : 0;
     rig.ears.forEach((e, i) => { const r0 = e.r0, tws = i === (Math.floor(t) % 2) ? tw : 0;
-      if (e.type === 'pointy') e.piv.rotation.set(r0.x - sad * 0.55 - sl * 0.3, 0, r0.z - e.sd * (sad * 0.35 + tws));
+      if (e.type === 'pointy' || e.type === 'bat') e.piv.rotation.set(r0.x - sad * 0.55 - sl * 0.3, 0, r0.z - e.sd * (sad * 0.35 + tws));
       else if (e.type === 'floppy') e.piv.rotation.set(0, 0, r0.z + e.sd * (sad * 0.12 + tws * 0.5));
       else if (e.type === 'long') e.piv.rotation.set(r0.x - sad * 0.9 - sl * 0.9, 0, r0.z - e.sd * tws);
       else e.piv.rotation.set(0, 0, -e.sd * tws * 0.4); });

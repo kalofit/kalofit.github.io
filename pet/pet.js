@@ -1,7 +1,7 @@
 // Kalo pet — a 3D buddy that mirrors how well you keep up with Kalo.
 // State: fat, muscle, neglect, mood, under (0..1), stage ('young'|'adult'|'legend'), scene, look {kind, variant, main, second, eye}, acc [{id, color}].
 import * as THREE from 'three';
-import { buildCritter, SPECIES, ACC_SLOT } from './critter.js?v=3';
+import { buildCritter, SPECIES, ACC_SLOT } from './critter.js?v=6';
 export { SPECIES, ACC_SLOT };
 
 const lerp = (a, b, t) => a + (b - a) * t;

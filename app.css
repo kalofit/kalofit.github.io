@@ -432,3 +432,4 @@ body { overflow-x: clip; }
 .nav-ind.off { opacity: 0; }
 .topset { width: 40px; height: 40px; background: var(--card); border: 1px solid var(--line); }
 .topset svg { width: 20px; height: 20px; }
+.pvar span { max-width: 74px; text-align: center; line-height: 1.25; }
