@@ -817,7 +817,7 @@ function petCard() {
       <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
 }
 let petMod = null, PM = null;
-const petLoad = () => (petMod ||= import('./pet/pet.js?v=17').then((m) => (PM = m)));
+const petLoad = () => (petMod ||= import('./pet/pet.js?v=18').then((m) => (PM = m)));
 function mountPet() {
   const ok = (e) => e && !e.closest('.leaving'), slot = [$('#pet-prev'), $('#pet-slot')].find(ok); if (!slot) return; // the shop's preview first
   petLoad().then((m) => m.mount(slot, petState())).catch((e) => { console.error(e); slot.innerHTML = `<div class="muted small center" style="padding:40px 10px">${t('Could not load the 3D pet', 'לא ניתן לטעון את החיה')}</div>`; });
@@ -1336,7 +1336,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v52</div>
+    <div class="muted tiny center">Kalo web · v53</div>
   </div>`;
 }
 
@@ -2396,7 +2396,7 @@ ACT.dlg = (i) => { if (AMT && $('#amt-in')) AMT.gramsAtClose = amountGrams(); re
 // ============================ PET LEADERBOARD ============================
 // Opt-in. Each player shares one small row in Firestore board/{uid}: a nickname they pick, the pet's name, animal and
 // state, level, XP, streak and health. No food, weight, email or real name. Ranked by XP (or streak / health).
-const PET_EMOJI = { dog: '🐶', cat: '🐱', fox: '🦊', bunny: '🐰', panda: '🐼', hamster: '🐹', frog: '🐸', parrot: '🦜', penguin: '🐧' };
+const PET_EMOJI = { dog: '🐶', cat: '🐱', fox: '🦊', bunny: '🐰', panda: '🐼', hamster: '🐹', frog: '🐸', parrot: '🦜', penguin: '🐧', camel: '🐪' };
 // [emoji, English, Hebrew (he), Hebrew (she)] — same order of checks as petMood
 const PET_FACES = { sleep: ['💤', 'Asleep', 'נרדם', 'נרדמה'], miss: ['🥺', 'Missing you', 'מתגעגע', 'מתגעגעת'], weak: ['🤒', 'Weak', 'חלש', 'חלשה'],
   chubby: ['🍔', 'Chubby', 'משמין', 'משמינה'], plump: ['🍩', 'A bit plump', 'עלה קצת', 'עלתה קצת'], legend: ['✨', 'Legendary', 'אגדי', 'אגדית'],

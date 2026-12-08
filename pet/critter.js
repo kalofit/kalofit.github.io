@@ -88,6 +88,13 @@ export const SPECIES = {
     classic: { n: ['Panda', 'פנדה'], main: '#fbfbfb', second: '#1e1e24' },
     brown: { n: ['Brown', 'חומה'], main: '#f1e7da', second: '#6a4b3a' },
   } },
+  // camel (two humps): long legs, a long neck reaching up and forward
+  camel: { n: ['Camel', 'גמל'], e: '🐪', base: { rig: 'quad', body: [0.17, 0.14, 0.26], bodyY: 0.42, headY: 2.05, headZ: 1.3, head: 0.13, headW: 0.95, snout: [0.075, 0.065, 0.12], snoutC: 'second', nose: 0.018,
+    ears: 'round', earS: 0.55, tail: 'long', tailS: 0.75, legR: 0.034, neck: 0.052, hump: 2, mouth: 'w', bodyPat: 'belly', headPat: 'muzzle', eye: '#2a1a12' }, v: {
+    sand: { n: ['Sand', 'חול'], main: '#c9a06a', second: '#e6cfa6' },
+    brown: { n: ['Brown', 'חום'], main: '#8b6a4a', second: '#b89574' },
+    white: { n: ['White', 'לבן'], main: '#ece0ca', second: '#f8f1e4' },
+    dark: { n: ['Dark brown', 'חום כהה'], main: '#6b4b33', second: '#9c7a5c' } } },
   hamster: { n: ['Hamster', 'אוגר'], e: '🐹', base: { rig: 'quad', body: [0.23, 0.2, 0.24], bodyY: 0.22, headY: 0.05, head: 0.2, snout: [0.05, 0.04, 0.035], snoutC: 'second', nose: 0.016, noseC: 'pink', ears: 'round', earS: 0.75, tail: 'none', legR: 0.035, pouch: true, teeth: true, mouth: 'w', bodyPat: 'belly', headPat: 'muzzle' }, v: {
     golden: { n: ['Golden', 'זהוב'], main: '#e9a868', second: '#fff5e8' },
     grey: { n: ['Grey', 'אפור'], main: '#a3a3ae', second: '#f7f7fa' },
@@ -339,6 +346,11 @@ export function buildCritter(look) {
     hp = new THREE.Group(); hp.position.set(0, S.bodyY + by * (S.headY ?? 0.5), bz * (S.headZ ?? 0.62)); R.add(hp);
     head = new THREE.Group(); head.position.set(0, hr * 0.72, hr * 0.28); hp.add(head);
     skull = ell(mHead, hr * hw, hr * 0.94, hr); head.add(skull);
+    if (S.neck) { const a = V(0, S.bodyY + by * 0.45, bz * 0.72), b = hp.position.clone().add(V(0, hr * 0.4, hr * 0.1)), d = b.clone().sub(a);
+      const nk = new THREE.Mesh(new THREE.CapsuleGeometry(S.neck, d.length(), 6, 12), P('main')); nk.position.copy(a).add(d.clone().multiplyScalar(0.5));
+      nk.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); R.add(nk); }
+    if (S.hump) for (let i = 0; i < S.hump; i++) { const z = S.hump === 1 ? -bz * 0.05 : (i ? -bz * 0.38 : bz * 0.25);
+      const h = ell(P('main'), bx * (S.hump === 1 ? 0.62 : 0.48), by * (S.hump === 1 ? 0.75 : 0.78), bz * (S.hump === 1 ? 0.5 : 0.3)); h.position.set(0, by * (S.hump === 1 ? 0.82 : 0.9), z); torso.add(h); }
     // snout, nose, mouth
     const [sx, sy, sz] = S.snout; const sn = ell(P(S.snoutC || 'second'), sx, sy, sz); sn.position.set(0, -hr * 0.3, hr * 0.8); head.add(sn);
     const nose = ell(P(S.noseC || 'nose'), S.nose * 1.35, S.nose * 0.95, S.nose * 0.9); nose.position.set(0, -hr * 0.3 + sy * 0.55, hr * 0.8 + sz * 0.9); head.add(nose);
