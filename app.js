@@ -541,7 +541,7 @@ function tween() {
 let lastOv = '';
 function renderOv() {
   const ov = $('#ov'), html = renderOverlays();
-  const k = [U.sheet, U.dialog && U.dialog.title, !!U.busy, !!U.viewer, !!U.scanner].join('|');
+  const k = [U.sheet, U.dialog && U.dialog.title, !!U.busy, !!U.viewer, !!U.scanner, U.loot?.stage].join('|');
   const changed = k !== lastOv;
   if (changed && !REDUCED.matches) {
     for (const c of ['sheet', 'dialog']) {
@@ -558,6 +558,7 @@ function renderOv() {
 function leave(scrim) {
   if (!scrim) return;
   const g = scrim.cloneNode(true); g.classList.add('leaving'); g.removeAttribute('data-a'); g.setAttribute('aria-hidden', 'true'); g.inert = true;
+  g.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); // the fading copy must never be mistaken for the real thing (the 3D pet got drawn into it and vanished)
   document.body.appendChild(g); setTimeout(() => g.remove(), 260);
 }
 
@@ -588,6 +589,7 @@ function renderOverlays() {
       </div></div></div>`;
   }
   if (U.scanner) h += renderScanner();
+  if (U.loot) h += renderLoot();
   if (U.viewer) h += renderViewer();
   if (U.dialog) {
     const d = U.dialog;
@@ -607,7 +609,9 @@ function renderOverlays() {
 // workouts make it strong, skipped days make it neglected, a streak makes it happy. XP over all time = levels.
 // Things to wear unlock from real progress (days logged, streaks, days on target, workouts, weigh-ins).
 // a full day of everything earns ~35 coins: the beach takes about 2 weeks of keeping it up, space about 2 months
-const PET_SCENES = [['meadow', 'Meadow', 'אחו', '🌼', 0], ['sea', 'Beach', 'ים', '🏝️', 300], ['snow', 'Snow', 'שלג', '❄️', 500], ['sakura', 'Blossom', 'פריחה', '🌸', 800], ['space', 'Space', 'חלל', '🪐', 2000]];
+const PET_SCENES = [['meadow', 'Meadow', 'אחו', '🌼', 0], ['sea', 'Beach', 'ים', '🏝️', 300], ['forest', 'Autumn forest', 'יער סתווי', '🍂', 400], ['desert', 'Desert', 'מדבר', '🌵', 450],
+  ['snow', 'Snow', 'שלג', '❄️', 500], ['candy', 'Candy land', 'ארץ הממתקים', '🍭', 700], ['sakura', 'Blossom', 'פריחה', '🌸', 800], ['camp', 'Night camp', 'קמפינג בלילה', '🏕️', 900],
+  ['ocean', 'Under the sea', 'מתחת לים', '🐠', 1200], ['clouds', 'Rainbow clouds', 'עננים וקשת', '🌈', 1500], ['space', 'Space', 'חלל', '🪐', 2000]];
 // [id, English, Hebrew, spot, price in coins, colour can be picked]
 const PET_ITEMS = [
   ['band', 'Sweatband', 'סרט זיעה', 'head', 60, true],
@@ -623,7 +627,38 @@ const PET_ITEMS = [
   ['scarf', 'Scarf', 'צעיף', 'neck', 250, true],
   ['medal', 'Gold medal', 'מדליית זהב', 'neck', 700, true],
   ['cape', 'Hero cape', 'גלימת גיבור', 'back', 1000, true],
+  ['cap', 'Baseball cap', 'כובע מצחייה', 'head', 120, true],
+  ['bunnyears', 'Bunny ears', 'אוזני ארנב', 'head', 150, true],
+  ['horns', 'Little horns', 'קרניים קטנות', 'head', 180, true],
+  ['chef', 'Chef hat', 'כובע שף', 'head', 220, false],
+  ['cowboy', 'Cowboy hat', 'כובע קאובוי', 'head', 300, true],
+  ['santa', 'Santa hat', 'כובע סנטה', 'head', 320, false],
+  ['tophat', 'Top hat', 'צילינדר', 'head', 400, true],
+  ['pirate', 'Pirate hat', 'כובע פיראטים', 'head', 500, false],
+  ['viking', 'Viking helmet', 'קסדת ויקינג', 'head', 650, false],
+  ['wizard', 'Wizard hat', 'כובע קוסם', 'head', 800, true],
+  ['unicorn', 'Unicorn horn', 'קרן חד-קרן', 'head', 900, false],
+  ['halo', 'Halo', 'הילה', 'head', 1200, false],
+  ['mustache', 'Mustache', 'שפם', 'face', 90, true],
+  ['nerd', 'Nerd glasses', 'משקפי חנון', 'face', 130, true],
+  ['hearts', 'Heart glasses', 'משקפי לבבות', 'face', 250, true],
+  ['monocle', 'Monocle', 'מונוקל', 'face', 450, false],
+  ['bandana', 'Bandana', 'בנדנה', 'neck', 90, true],
+  ['tie', 'Tie', 'עניבה', 'neck', 150, true],
+  ['bell', 'Bell collar', 'קולר פעמון', 'neck', 180, true],
+  ['lei', 'Flower lei', 'שרשרת פרחים', 'neck', 300, false],
+  ['pearls', 'Pearl necklace', 'שרשרת פנינים', 'neck', 550, false],
+  ['chain', 'Gold chain', 'שרשרת זהב', 'neck', 900, false],
+  ['backpack', 'Backpack', 'תיק גב', 'back', 250, true],
+  ['bwings', 'Butterfly wings', 'כנפי פרפר', 'back', 600, true],
+  ['jetpack', 'Jetpack', 'ג׳טפאק', 'back', 1100, false],
+  ['wings', 'Angel wings', 'כנפי מלאך', 'back', 1400, false],
+  ['dwings', 'Dragon wings', 'כנפי דרקון', 'back', 1800, true],
 ];
+// an icon for each thing (the loot box shows it)
+const PET_ICON = { band: '🎽', bow: '🎀', hat: '🥳', beanie: '🧶', flowers: '💐', phones: '🎧', crown: '👑', glasses: '🕶️', collar: '🦮', bowtie: '🎩', scarf: '🧣', medal: '🥇', cape: '🦸',
+  cap: '🧢', bunnyears: '🐰', horns: '😈', chef: '👨‍🍳', cowboy: '🤠', santa: '🎅', tophat: '🎩', pirate: '🏴‍☠️', viking: '⚔️', wizard: '🧙', unicorn: '🦄', halo: '😇',
+  mustache: '🥸', nerd: '🤓', hearts: '😍', monocle: '🧐', bandana: '🤠', tie: '👔', bell: '🔔', lei: '🌺', pearls: '🦪', chain: '⛓️', backpack: '🎒', bwings: '🦋', jetpack: '🚀', wings: '👼', dwings: '🐉' };
 // ---- coins: earned every day you keep it up, spent on things to wear and worlds ----
 const PET_COIN = { log: 5, target: 10, protein: 5, workout: 10, weigh: 3, week: 25 };
 const COIN_WHY = { log: ['Logged your day', 'תיעדת את היום'], target: ['Calories on target (90–110%)', 'קלוריות ביעד (90–110%)'], protein: ['Hit your protein goal', 'הגעת ליעד החלבון'],
@@ -651,6 +686,30 @@ const priceOf = (id) => (id.startsWith('scene:') ? PET_SCENES.find((x) => x[0] =
 const ownName = (id) => { const x = id.startsWith('scene:') ? PET_SCENES.find((y) => y[0] === id.slice(6)) : petItem(id); return x ? (he ? x[2] : x[1]) : id; };
 const PET_ITEM_COLORS = ['#ff4d6d', '#ff9f43', '#ffd23f', '#2ecc71', '#3d8bff', '#9b5de5', '#ff8fc7', '#ffffff', '#2b2b30'];
 const PET_EYES = [['#2a1a12', 1], ['#4aa3ff', 1], ['#7ccf6a', 1], ['#f5c542', 1], ['#d6456a', 1], ['#9b6bff', 6]];
+// ---- the daily loot box: one a day, a random thing from the shop you don't own yet (cheaper = more likely) ----
+const lootReady = () => !!D.pet && D.pet.lootDay !== today();
+const RARITY = (price) => price >= 1000 ? ['legendary', t('Legendary', 'אגדי'), '#ffc83d'] : price >= 500 ? ['epic', t('Epic', 'אפי'), '#b26bff'] : price >= 200 ? ['rare', t('Rare', 'נדיר'), '#3d9bff'] : ['common', t('Common', 'רגיל'), '#9aa4b2'];
+function lootPick() {
+  const pool = [...PET_ITEMS.map((x) => x[0]), ...PET_SCENES.filter((x) => x[4] > 0).map((x) => 'scene:' + x[0])].filter((id) => !(D.pet.unlocked || []).includes(id));
+  if (!pool.length) return null;
+  const w = pool.map((id) => 1 / Math.pow(priceOf(id), 0.75)), sum = w.reduce((a, b) => a + b, 0);
+  let r = Math.random() * sum; for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; } return pool[pool.length - 1];
+}
+function renderLoot() {
+  const L = U.loot, id = L.id, price = id ? priceOf(id) : 0, [rk, rn, rc] = id ? RARITY(price) : ['rare', '🪙', '#ffc83d'];
+  const icon = !id ? '🪙' : id.startsWith('scene:') ? PET_SCENES.find((x) => x[0] === id.slice(6))[3] : PET_ICON[id] || '✨';
+  const conf = L.stage === 'open' ? Array.from({ length: 28 }, (_, i) => `<i style="--x:${Math.round(Math.cos(i * 0.9) * (90 + (i * 37) % 120))}px;--y:${Math.round(Math.sin(i * 0.9) * (90 + (i * 53) % 120)) - 40}px;--r:${(i * 47) % 360}deg;--c:${['#ff5c8a', '#ffd23f', '#3d9bff', '#4cd964', '#b26bff', '#ff9f1c'][i % 6]};--d:${(i % 5) * 0.03}s"></i>`).join('') : '';
+  return `<div class="scrim mid loot ${L.stage}" style="--rc:${rc}" role="dialog" aria-modal="true" aria-label="${t('Daily box', 'קופסה יומית')}">
+    <div class="loot-stage">
+      ${L.stage === 'open' ? `<div class="loot-rays"></div><div class="loot-conf">${conf}</div>` : ''}
+      <div class="loot-box"><div class="loot-lid"></div><div class="loot-body"></div><div class="loot-ribbon"></div></div>
+      ${L.stage === 'open' ? `<div class="loot-card rar-${rk}"><div class="loot-ic">${icon}</div><div class="loot-rar">${rn}</div>
+        <h2>${id ? esc(ownName(id)) : t('+100 coins', '+100 מטבעות')}</h2>
+        <div class="muted small">${id ? t(`Worth 🪙 ${price} — it's yours!`, `שווה 🪙 ${price} — עכשיו זה שלך!`) : t('You already own everything, so here are coins!', 'כבר יש לך הכול, אז קבלו מטבעות!')}</div>
+        <div class="row" style="gap:8px;margin-top:14px">${id ? `<button class="btn" data-a="lootWear">${id.startsWith('scene:') ? t('Go there now', 'לעבור לשם') : t('Wear it now', 'ללבוש עכשיו')}</button>` : ''}<button class="btn ghost" data-a="lootClose">${t('Nice!', 'יש!')}</button></div></div>`
+      : `<div class="loot-hint">${t('Opening…', 'פותחים…')}</div>`}
+    </div></div>`;
+}
 function petStats() {
   const p = D.profile, goal = p.calorieGoal || 2000, td = today(), start = D.startDate || td;
   const by = {}; D.foods.forEach((f) => { const d = (by[f.date] ||= { kcal: 0, n: 0 }); d.kcal += f.calories || 0; d.n++; });
@@ -751,13 +810,15 @@ function petCard() {
       ${bar('💪', t('Fitness', 'כושר'), s.muscle * 100, 'var(--lilac)')}${bar('⚖️', t('Shape', 'גזרה'), (1 - s.fat) * 100, 'var(--mint)')}</div>
     <div class="pxp"><span class="pb"><i style="width:${Math.round((U.petDemo ? 0.6 : s.prog) * 100)}%"></i></span><span class="tiny muted">${U.petDemo ? t('Demo mode — not your real data', 'מצב דמו — לא הנתונים האמיתיים שלך') : t(`${s.next} XP to level ${s.level + 1}`, `עוד ${s.next} נק׳ לרמה ${s.level + 1}`)}</span></div>
     ${U.petDemo ? '' : `<button class="pnext" data-a="petCoins"><span>🪙 <b>${coinTxt(coins)}</b> ${t('coins', 'מטבעות')} · ${t('today', 'היום')} <b class="pgain">+${coins.todaySum}</b></span>${nextUp ? `<span class="muted">${t('Next', 'הבא')}: ${esc(ownName(nextUp))} · 🪙 ${priceOf(nextUp)}</span><span class="pb"><i style="width:${Math.round(Math.min(1, coins.bal / priceOf(nextUp)) * 100)}%"></i></span>` : `<span class="muted">${t('You own everything! 👑', 'יש לך הכול! 👑')}</span>`}</button>`}
+    ${U.petDemo ? '' : lootReady() ? `<button class="lootbtn" data-a="lootOpen"><span class="lb-ic">🎁</span><span><b>${t('Your daily box is here!', 'הקופסה היומית שלך הגיעה!')}</b><br><span class="small">${t('Tap to open — a random item from the shop', 'הקישו לפתוח — פריט אקראי מהחנות')}</span></span></button>`
+      : `<div class="lootwait">🎁 ${t('Next box tomorrow', 'הקופסה הבאה מחר')}</div>`}
     <div class="row wrap" style="gap:8px;margin-top:10px"><button class="pill" data-a="petDesign">🛍️ ${t('Shop & wear', 'חנות ולבוש')}</button>
       <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
 }
 let petMod = null, PM = null;
-const petLoad = () => (petMod ||= import('./pet/pet.js?v=15').then((m) => (PM = m)));
+const petLoad = () => (petMod ||= import('./pet/pet.js?v=17').then((m) => (PM = m)));
 function mountPet() {
-  const slot = $('#pet-prev') || $('#pet-slot'); if (!slot) return;
+  const ok = (e) => e && !e.closest('.leaving'), slot = [$('#pet-prev'), $('#pet-slot')].find(ok); if (!slot) return; // the shop's preview first
   petLoad().then((m) => m.mount(slot, petState())).catch((e) => { console.error(e); slot.innerHTML = `<div class="muted small center" style="padding:40px 10px">${t('Could not load the 3D pet', 'לא ניתן לטעון את החיה')}</div>`; });
 }
 // the pet studio. Adopting: pick the animal, breed, name and gender — once, for good.
@@ -788,7 +849,7 @@ function petStudio() {
       <div style="height:12px"></div>${field(t('Name', 'שם'), 'ps.draft.name', d.name || '', { type: 'text' })}`;
   } else if (tab === 'items') {
     const slots = [['head', t('Head', 'ראש')], ['face', t('Face', 'פנים')], ['neck', t('Neck', 'צוואר')], ['back', t('Back', 'גב')]];
-    body += slots.map(([sl, sn]) => `<div class="over" style="margin:10px 0 6px">${sn}</div><div class="col" style="gap:8px">${PET_ITEMS.filter((x) => x[3] === sl).map(([id, en, h2, , , colorable]) => {
+    body += slots.map(([sl, sn]) => `<div class="over" style="margin:10px 0 6px">${sn}</div><div class="col" style="gap:8px">${PET_ITEMS.filter((x) => x[3] === sl).sort((x, y) => x[4] - y[4]).map(([id, en, h2, , , colorable]) => {
       const own = petOwns(id), worn = d.acc.find((x) => x.id === id);
       const sub = own ? (worn ? t('Wearing · tap to take off', 'לבוש · הקישו להוריד') : t('Yours · tap to wear', 'שלך · הקישו ללבוש')) : (worn ? t('👀 Previewing · tap to remove', '👀 בתצוגה · הקישו להוריד') : t('👀 Tap to preview', '👀 הקישו לתצוגה מקדימה'));
       return `<div class="pitem ${own ? '' : 'locked'}"><div class="row" style="gap:8px"><button class="chip grow ${worn ? 'on' : ''}" data-a="psItem" data-arg="${id}"><b>${he ? h2 : en}</b><span class="sub">${sub}</span></button>${own ? '' : buyBtn(id)}</div>
@@ -1274,7 +1335,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v49</div>
+    <div class="muted tiny center">Kalo web · v50</div>
   </div>`;
 }
 
@@ -1907,6 +1968,21 @@ Object.assign(ACT, {
   obRate(r) { U.ob.rate = r; },
   obAct(i) { U.ob.activity = +i; },
   obPet(a) { U.ob.pet = a === 'yes'; },
+  lootOpen() {
+    if (!lootReady() || U.loot) return 'skip';
+    const id = lootPick();
+    D.pet.lootDay = today();
+    if (id) D.pet.unlocked = [...(D.pet.unlocked || []), id]; else D.pet.spent = (D.pet.spent || 0) - 100;
+    save(); U.loot = { id, stage: 'shake' };
+    setTimeout(() => { if (U.loot) { U.loot.stage = 'open'; render(); } }, 1700);
+  },
+  lootClose() { U.loot = null; },
+  lootWear() {
+    const id = U.loot?.id; U.loot = null; if (!id) return;
+    if (id.startsWith('scene:')) D.pet.scene = id.slice(6);
+    else { const slot = petItem(id)[3]; D.pet.acc = [...(D.pet.acc || []).filter((x) => petItem(x.id)?.[3] !== slot), { id, color: PET_ITEM_COLORS[(PET_ITEMS.indexOf(petItem(id)) * 2) % PET_ITEM_COLORS.length] }]; }
+    save(); toast(t('Looking good! ✨', 'נראה מעולה! ✨'));
+  },
   petTabToggle() { D.settings.petTab = !petOn(); save(); },
   petHide() { D.settings.petTab = false; U.tab = 'home'; save(); toast(t('Pet tab hidden — turn it back on in Settings', 'לשונית החיה הוסתרה — אפשר להחזיר בהגדרות')); },
   obBack() { if (U.ob.step === 0 || (U.ob.step === 1 && D.profile)) { if (D.profile) U.ob = null; } else U.ob.step -= U.ob.step === 7 && D.profile ? 2 : 1; },
@@ -2419,6 +2495,7 @@ function openShortcut(go) {
 // the top layer to close, as the action its own ← / close button runs
 function backAction() {
   if (U.busy) return 'wait';
+  if (U.loot) return U.loot.stage === 'open' ? 'lootClose' : 'wait';
   if (U.viewer) return 'closeViewer';
   if (U.dialog) return 'dlgDismiss';
   if (U.scanner) return 'closeScanner';
