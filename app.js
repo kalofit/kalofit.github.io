@@ -418,8 +418,8 @@ function render() {
   syncBack();
 }
 
-// the pet has its own tab — only for people who chose it when they signed up (or turned it on later)
-const petOn = () => D.settings.petTab ?? !!D.pet;
+// the pet has its own tab. Everyone gets it (adopting is optional) unless they said no at sign-up or hid it in Settings
+const petOn = () => D.settings.petTab ?? true;
 const TABS = { indexOf: (k) => tabList().indexOf(k) }; const tabList = () => ['home', 'workouts', 'progress', ...(petOn() ? ['pet'] : []), 'settings'];
 // the on-screen keyboard shrinks the page on Android: remember the full height to tell
 let fullH = innerHeight; addEventListener('resize', () => { if (innerHeight > fullH) fullH = innerHeight; });
@@ -730,7 +730,8 @@ function petCard() {
   if (!D.pet) return `<div class="card pet-card pet-empty"><div class="over">KALO PET</div>
     <h2 style="margin:4px 0 6px">${t('Adopt a buddy 🐾', 'אמצו חבר 🐾')}</h2>
     <div class="muted small" style="margin-bottom:12px">${t('A 3D pet that lives on how well you keep up: on target it thrives and levels up, over the goal it gets chubby, skip days and it gets neglected. Dogs, cats, a fox, bunny, panda, hamster, frog, parrot or penguin.', 'חיית מחמד בתלת-ממד שחיה לפי ההקפדה שלך: ביעד היא פורחת ועולה רמות, מעל היעד היא משמינה, ובימים שמדלגים היא מוזנחת. כלבים, חתולים, שועל, ארנב, פנדה, אוגר, צפרדע, תוכי או פינגווין.')}</div>
-    <button class="btn" data-a="petAdopt">${t('Choose your pet', 'בחירת חיה')}</button></div>`;
+    <button class="btn" data-a="petAdopt">${t('Choose your pet', 'בחירת חיה')}</button>
+    <div class="muted tiny center" style="margin-top:10px">${t('Optional — your calorie tracking works the same without it.', 'לא חובה — מעקב הקלוריות עובד בדיוק אותו דבר גם בלי.')} <button class="link tiny" data-a="petHide">${t('Not for me, hide this tab', 'לא בשבילי, להסתיר את הלשונית')}</button></div></div>`;
   petFix();
   const s = petState(), n = esc(D.pet.name), coins = petCoins();
   // only wear what's really owned
@@ -1270,9 +1271,9 @@ function renderSettings() {
 
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
-    ${s.petTab === undefined ? '' : `<div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(s.petTab ? t('On', 'פועל') : t('Off', 'כבוי'), s.petTab, 'petTabToggle', '')}</div>`}
+    <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v45</div>
+    <div class="muted tiny center">Kalo web · v46</div>
   </div>`;
 }
 
@@ -1871,7 +1872,8 @@ Object.assign(ACT, {
   obRate(r) { U.ob.rate = r; },
   obAct(i) { U.ob.activity = +i; },
   obPet(a) { U.ob.pet = a === 'yes'; },
-  petTabToggle() { D.settings.petTab = !D.settings.petTab; save(); },
+  petTabToggle() { D.settings.petTab = !petOn(); save(); },
+  petHide() { D.settings.petTab = false; U.tab = 'home'; save(); toast(t('Pet tab hidden — turn it back on in Settings', 'לשונית החיה הוסתרה — אפשר להחזיר בהגדרות')); },
   obBack() { if (U.ob.step === 0 || (U.ob.step === 1 && D.profile)) { if (D.profile) U.ob = null; } else U.ob.step -= U.ob.step === 7 && D.profile ? 2 : 1; },
   obNext() {
     const o = U.ob;
