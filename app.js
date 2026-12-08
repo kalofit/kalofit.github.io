@@ -1336,7 +1336,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v51</div>
+    <div class="muted tiny center">Kalo web · v52</div>
   </div>`;
 }
 
@@ -2117,17 +2117,20 @@ let AMT = null; // {food, byUnit}
 // { emoji, name, kcal, protein, carbs, fat, unitG, unit }
 const entryName = (f, g) => `${f.name} (${Math.round(g)}${t('g', 'ג׳')})`;
 // ---- limits: no food has more than ~900 kcal or 100 g of nutrients per 100 g, and one entry is at most 5 kg ----
-const MAX_G = 5000;
+const MAX_G = 5000, MAX_ENTRY = { kcal: 10000, protein: 500, carbs: 1000, fat: 500 }; // one entry can't be more than this
 function badFood(p100, grams = 100) {
   const k = num(p100.kcal ?? p100.calories), pr = num(p100.protein), c = num(p100.carbs), f = num(p100.fat);
   if ([k, pr, c, f, grams].some((x) => !isFinite(x) || x < 0)) return t('Numbers can’t be negative.', 'מספרים לא יכולים להיות שליליים.');
   if (grams > MAX_G) return t('That’s more than 5 kg in one go — check the amount.', 'זה יותר מ-5 ק״ג בפעם אחת — בדקו את הכמות.');
   if (k > 900) return t('More than 900 calories per 100 g isn’t possible — even oil is about 884. Check the numbers.', 'יותר מ-900 קלוריות ל-100 ג׳ זה לא אפשרי — אפילו שמן הוא בערך 884. בדקו את המספרים.');
   if (pr + c + f > 101) return t('Protein, carbs and fat can’t add up to more than 100 g per 100 g.', 'חלבון, פחמימות ושומן לא יכולים לעבור ביחד 100 ג׳ ל-100 ג׳.');
+  const g = grams / 100;
+  if (k * g > MAX_ENTRY.kcal) return t('One entry can be at most 10,000 calories — check the amount.', 'רישום אחד יכול להיות עד 10,000 קלוריות — בדקו את הכמות.');
+  if (pr * g > MAX_ENTRY.protein || c * g > MAX_ENTRY.carbs || f * g > MAX_ENTRY.fat) return t('That’s far too much protein, carbs or fat for one entry (max 500 g protein, 1,000 g carbs, 500 g fat).', 'זה יותר מדי חלבון, פחמימות או שומן לרישום אחד (עד 500 ג׳ חלבון, 1,000 ג׳ פחמימות, 500 ג׳ שומן).');
   return '';
 }
 // impossible entries (e.g. 14 billion kcal from a typo) are dropped — on load and when data comes from the cloud
-function cleanFoods() { const n = D.foods.length; D.foods = D.foods.filter((f) => isFinite(f.calories) && f.calories >= 0 && f.calories <= 20000 && !(num(f.grams) > MAX_G)); return D.foods.length !== n; }
+function cleanFoods() { const n = D.foods.length; D.foods = D.foods.filter((f) => [f.calories, f.protein || 0, f.carbs || 0, f.fat || 0].every((x) => isFinite(x) && x >= 0) && f.calories <= MAX_ENTRY.kcal && (f.protein || 0) <= MAX_ENTRY.protein && (f.carbs || 0) <= MAX_ENTRY.carbs && (f.fat || 0) <= MAX_ENTRY.fat && !(num(f.grams) > MAX_G)); return D.foods.length !== n; }
 function logEntry(food, g, extra = {}) {
   const e = { id: uid(), date: U.day, time: Date.now(), imageId: null, source: 'common', ...extra, base: food };
   return applyAmount(e, g);
@@ -2135,7 +2138,7 @@ function logEntry(food, g, extra = {}) {
 function applyAmount(e, g) {
   g = clamp(num(g), 0, MAX_G); const f = e.base, k = g / 100; // last line of defence against impossible numbers
   for (const [key, max] of [['kcal', 900], ['protein', 100], ['carbs', 100], ['fat', 100]]) f[key] = clamp(num(f[key]), 0, max);
-  return Object.assign(e, { grams: g, name: entryName(f, g), calories: Math.round(f.kcal * k), protein: f.protein * k, carbs: f.carbs * k, fat: f.fat * k });
+  return Object.assign(e, { grams: g, name: entryName(f, g), calories: Math.min(MAX_ENTRY.kcal, Math.round(f.kcal * k)), protein: Math.min(MAX_ENTRY.protein, f.protein * k), carbs: Math.min(MAX_ENTRY.carbs, f.carbs * k), fat: Math.min(MAX_ENTRY.fat, f.fat * k) });
 }
 // older entries have no per-100 g base: read the grams from the name ("Chicken (150g)"), otherwise assume 100 g
 const GRAMS_RE = /\s*\((\d+(?:\.\d+)?)\s*(?:g|ג׳)\)\s*$/;
