@@ -1274,7 +1274,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v47</div>
+    <div class="muted tiny center">Kalo web · v48</div>
   </div>`;
 }
 
@@ -1410,6 +1410,34 @@ async function kaloAI(b64, prompt, sys = SYSTEM) {
   if (!navigator.onLine) throw new TypeError('offline');
   if (/429|quota|exhausted/i.test(msg)) throw new Error(t("Kalo AI reached today's free limit. Try again later, or add the food by search or barcode.", 'Kalo AI הגיע למכסה החינמית של היום. נסו שוב מאוחר יותר, או הוסיפו את האוכל בחיפוש או בברקוד.'));
   throw new Error(t('AI error: ', 'שגיאת AI: ') + msg);
+}
+// ---- a new barcode product gets a sanity check before it's saved (and shared with everyone) ----
+// first a quick maths check here, then Gemini reads it like a nutritionist. Returns { ok, reason } — ok is null if it couldn't be checked.
+async function checkProduct(r) {
+  const per100 = r.per100g !== false, grams = num(r.grams, 100);
+  const k = num(r.calories), pr = num(r.protein), cb = num(r.carbs), ft = num(r.fat), fromMacros = 4 * pr + 4 * cb + 9 * ft;
+  const g100 = per100 ? 1 : 100 / grams; // compare everything per 100 g
+  if ((pr + cb + ft) * g100 > 101) return { ok: false, reason: t('Protein, carbs and fat add up to more than 100 g in 100 g of food — that can’t be.', 'חלבון, פחמימות ושומן ביחד יוצאים יותר מ-100 ג׳ ב-100 ג׳ מוצר — זה לא אפשרי.') };
+  if (k * g100 > 900) return { ok: false, reason: t('More than 900 calories per 100 g isn’t possible for food — even pure oil is about 884.', 'יותר מ-900 קלוריות ל-100 ג׳ זה לא אפשרי במזון — אפילו שמן טהור הוא בערך 884.') };
+  if (Math.abs(k - fromMacros) > Math.max(80 / g100, 0.4 * Math.max(k, fromMacros)))
+    return { ok: false, reason: t(`The calories (${Math.round(k)}) don’t match the protein, carbs and fat, which come to about ${Math.round(fromMacros)} calories.`, `הקלוריות (${Math.round(k)}) לא מתאימות לחלבון, הפחמימות והשומן, שיוצאים בערך ${Math.round(fromMacros)} קלוריות.`) };
+  const prompt = `You check food products that app users add to a shared barcode database. Decide if this entry is plausible as a real food or drink product with realistic nutrition values.
+Reject it if: it is not something people eat or drink (e.g. cigarettes, cleaning products, cosmetics), the name is gibberish, a joke or offensive, or the values are clearly wrong for that kind of product. Accept normal products even if the values are slightly off or the brand is unknown.
+Product name: ${JSON.stringify(String(r.name).trim())}
+Barcode: ${r.barcode}
+Nutrition ${per100 ? 'per 100 g' : `for the whole ${grams} g`}: ${k} kcal, protein ${pr} g, carbs ${cb} g, fat ${ft} g. Serving size: ${grams} g.
+Answer with JSON only: {"ok": true or false, "reason_en": "one short sentence for the user, only if not ok", "reason_he": "the same sentence in Hebrew"}`;
+  try {
+    const model = await kaloAIModel();
+    for (const m of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+      try {
+        const res = await Promise.race([model(m).generateContent(prompt), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 20000))]);
+        const j = JSON.parse(res.response.text().match(/\{[\s\S]*\}/)[0]);
+        return j.ok === false ? { ok: false, reason: (he ? j.reason_he : j.reason_en) || t('This doesn’t look like a real product.', 'זה לא נראה כמו מוצר אמיתי.') } : { ok: true };
+      } catch (e) { if (!/429|quota|exhausted|404|not found/i.test(String(e?.message))) break; }
+    }
+  } catch (e) { console.error(e); }
+  return { ok: null };
 }
 function startAiScan(camera, label, barcode = null, productOnly = false) {
   pickImage(camera, async (file) => {
@@ -1719,12 +1747,18 @@ Object.assign(ACT, {
     const r = U.review;
     if (!String(r.name || '').trim()) { toast(t('Add a name first ✏️', 'הוסיפו שם קודם ✏️')); return 'skip'; }
     if (!r.productOnly && !(num(r.grams) > 0)) { toast(t('Add the weight in grams ⚖️', 'הוסיפו משקל בגרמים ⚖️')); return 'skip'; }
+    let checked = { ok: true };
+    if (r.barcode && (r.productOnly || r.saveProduct) && r.source !== 'barcode') {
+      busy(t('Checking the product… 🔎', 'בודק את המוצר… 🔎'));
+      checked = await checkProduct(r); U.busy = null;
+      if (checked.ok === false) { alertBox(checked.reason + ' ' + t('Please fix the details and save again.', 'תקנו את הפרטים ושמרו שוב.'), t('The details aren’t valid 🤔', 'הנתונים לא תקינים 🤔')); return 'skip'; }
+    }
     const g = r.per100g ? num(r.grams, 100) / 100 : 1;
     if (r.barcode && (r.productOnly || r.saveProduct)) {
       D.products = D.products.filter((p) => p.barcode !== r.barcode);
       const prod = { barcode: r.barcode, name: r.name.trim(), calories: num(r.calories), protein: num(r.protein), carbs: num(r.carbs), fat: num(r.fat), servingG: num(r.grams, 100) };
       D.products.push(prod);
-      if (r.per100g !== false && r.source !== 'barcode') shareProduct(prod);
+      if (r.per100g !== false && r.source !== 'barcode' && checked.ok) shareProduct(prod); // couldn't check (offline / AI limit): keep it on this phone only
     }
     if (r.productOnly) { U.review = null; U.tab = 'settings'; save(); toast(t('Product saved 🏷️', 'המוצר נשמר 🏷️')); return; }
     let imageId = null;
