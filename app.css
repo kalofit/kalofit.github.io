@@ -263,7 +263,7 @@ body { overflow-x: clip; }
 
 /* bottom bar: a highlight that slides to the chosen tab */
 .nav-in { position: relative; }
-.nav-ind { position: absolute; top: 8px; bottom: 8px; width: calc((100% - 12px) / var(--n, 5) - 8px); inset-inline-start: calc(10px + var(--slot) * (100% - 12px) / var(--n, 5));
+.nav-ind { position: absolute; top: 8px; bottom: 8px; width: calc((100% - 12px) / 5 - 8px); inset-inline-start: calc(10px + var(--slot) * (100% - 12px) / 5);
   border-radius: 18px; background: color-mix(in srgb, var(--accent) 14%, transparent); transition: inset-inline-start .38s var(--spring); pointer-events: none; }
 .nav-item, .nav-add { position: relative; }
 .nav-item { transition: color .2s; }
@@ -428,3 +428,7 @@ body { overflow-x: clip; }
 .plocked .pe { font-size: 34px; }
 .pcoinrow { display: flex; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .pcoinrow.got b { color: var(--mint); }
+
+.nav-ind.off { opacity: 0; }
+.topset { width: 40px; height: 40px; background: var(--card); border: 1px solid var(--line); }
+.topset svg { width: 20px; height: 20px; }

@@ -563,11 +563,11 @@ function leave(scrim) {
 
 function renderNav() {
   const item = (id, en, h) => `<button class="nav-item ${U.tab === id ? 'on' : ''}" data-a="tab" data-arg="${id}"${U.tab === id ? ' aria-current="page"' : ''}>${ICON[id]}<span>${t(en, h)}</span></button>`;
-  const pet = petOn(), n = pet ? 6 : 5;
-  const slot = { home: 0, workouts: 1, progress: 3, pet: 4, settings: pet ? 5 : 4 }[U.tab] ?? 0;
-  return `<nav class="nav"><div class="nav-in" style="--n:${n}"><span class="nav-ind" data-slot="${slot}" style="--slot:${slot}"></span>${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
+  // five slots with + in the middle: the pet takes the last one, and Settings moves up to the home screen's top bar
+  const pet = petOn(), slot = { home: 0, workouts: 1, progress: 3, pet: 4, settings: pet ? -1 : 4 }[U.tab] ?? 0;
+  return `<nav class="nav"><div class="nav-in"><span class="nav-ind${slot < 0 ? ' off' : ''}" data-slot="${Math.max(slot, 0)}" style="--slot:${Math.max(slot, 0)}"></span>${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
     <div class="nav-add"><button data-a="openAdd" aria-label="${t('Add food', 'הוספת אוכל')}">${ICON.plus}</button></div>
-    ${item('progress', 'Progress', 'התקדמות')}${pet ? item('pet', 'Pet', 'החיה') : ''}${item('settings', 'Settings', 'הגדרות')}</div></nav>`;
+    ${item('progress', 'Progress', 'התקדמות')}${pet ? item('pet', 'Pet', 'החיה') : item('settings', 'Settings', 'הגדרות')}</div></nav>`;
 }
 
 function renderOverlays() {
@@ -911,7 +911,8 @@ function renderHome() {
 
   return `<div class="screen">
     <div class="row between"><div class="grow"><div class="brand">KALO</div><h2 style="font-size:22px;font-weight:800">${esc(greeting(p.name))}</h2></div>
-      <div class="streak ${s > 0 ? 'hot' : ''}">🔥 ${s}</div></div>
+      <div class="row" style="gap:6px"><div class="streak ${s > 0 ? 'hot' : ''}">🔥 ${s}</div>
+      ${petOn() ? `<button class="iconbtn topset" data-a="tab" data-arg="settings" aria-label="${t('Settings', 'הגדרות')}">${ICON.settings}</button>` : ''}</div></div>
     ${isIOS && !standalone ? `<div class="banner">📲 ${t('Install Kalo: tap <b>Share</b> ⬆️ then <b>Add to Home Screen</b>.', 'התקינו את Kalo: לחצו על <b>שיתוף</b> ⬆️ ואז <b>הוספה למסך הבית</b>.')}</div>` : ''}
     <div class="daystrip">${strip}</div>
     <div class="sun"><div class="row"><div class="grow">
@@ -1273,7 +1274,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v46</div>
+    <div class="muted tiny center">Kalo web · v47</div>
   </div>`;
 }
 
