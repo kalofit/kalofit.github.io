@@ -137,7 +137,10 @@ function widgetSummary() {
   const day = today(), list = D.foods.filter((f) => f.date === day), sum = (k) => Math.round(list.reduce((a, f) => a + (f[k] || 0), 0));
   const th = THEMES.find((x) => x.id === D.settings.theme) || THEMES.find((x) => x.id === 'ice');
   return { date: day, kcal: sum('calories'), goal: p.calorieGoal, protein: sum('protein'), proteinG: p.proteinG, carbs: sum('carbs'), carbsG: p.carbsG, fat: sum('fat'), fatG: p.fatG,
-    streak: streak(), lang: D.settings.lang, accent: th.accent, name: p.name || '' };
+    streak: streak(), lang: D.settings.lang, accent: th.accent, name: p.name || '',
+    // for the app's reminders: the last day anything was logged, which reminders are wanted, and the pet
+    last: D.foods.reduce((m, f) => (f.date > m ? f.date : m), ''), notif: notifPrefs(),
+    pet: petOn() && D.pet ? { name: D.pet.name, e: PET_EMOJI[D.pet.look?.kind] || '🐾', g: D.pet.gender === 'f' ? 'f' : 'm', loot: D.pet.lootDay || '' } : null };
 }
 function schedulePush() { if (CLOUD.user && D.cloudUid === CLOUD.user.uid) { clearTimeout(pushTimer); pushTimer = setTimeout(push, 1200); } }
 async function push() {
@@ -272,6 +275,24 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const WIDGET_PKG = 'com.kalofit.app';
 // the widget button shows only inside the Kalo Android app (it opens Kalo with an android-app:// referrer)
 const IN_APP = (() => { try { if (document.referrer.startsWith('android-app://' + WIDGET_PKG)) sessionStorage.kaloApp = 1; return !!sessionStorage.kaloApp; } catch { return false; } })();
+// reminders are shown by the Kalo Android app; the web only says which ones are wanted
+const notifPrefs = () => ({ food: true, pet: true, ...(D.settings.notif || {}) });
+function connectNotifNow() {
+  const u = CLOUD.user; if (!u?.refreshToken) return 'skip';
+  D.settings.notifOn = true; save(); push();
+  const back = encodeURIComponent('https://play.google.com/store/apps/details?id=' + WIDGET_PKG);
+  location.href = `intent://notify#Intent;scheme=kalofit;package=${WIDGET_PKG};S.uid=${encodeURIComponent(u.uid)};S.rt=${encodeURIComponent(u.refreshToken)};S.browser_fallback_url=${back};end`;
+  return 'skip';
+}
+function notifCard() {
+  if (!IN_APP) return '';
+  const n = notifPrefs(), u = CLOUD.user, row = (l, on, k) => `<div class="row between" style="padding:6px 0"><span class="small">${l}</span>${pill(on ? t('On', 'פועל') : t('Off', 'כבוי'), on, 'notifToggle', k)}</div>`;
+  return `<div class="card" id="set-notif"><div class="row" style="margin-bottom:10px"><span style="font-size:18px">🔔</span><h2>${t('Reminders', 'תזכורות')}</h2></div>
+    <div class="muted small" style="margin:-4px 0 12px">${t('At most 2 a day, never at night — only when they can actually help.', 'לכל היותר 2 ביום, אף פעם לא בלילה — רק כשזה באמת עוזר.')}</div>
+    ${!u ? `<div class="muted small">${t('Sign in (above) to get reminders.', 'התחברו (למעלה) כדי לקבל תזכורות.')}</div>`
+    : `${row(t('🍽️ Forgot to log / calories left', '🍽️ שכחתם לתעד / נשארו קלוריות'), n.food, 'food')}${D.pet && petOn() ? row(t('🐾 My pet needs me', '🐾 החיה צריכה אותי'), n.pet, 'pet') : ''}
+      <button class="btn ${D.settings.notifOn ? 'ghost' : ''}" style="margin-top:10px" data-a="connectNotif">🔔 ${D.settings.notifOn ? t('Reconnect reminders', 'חיבור התזכורות מחדש') : t('Turn on reminders', 'הפעלת תזכורות')}</button>`}</div>`;
+}
 function connectWidgetNow() {
   const u = CLOUD.user; if (!u?.refreshToken) return 'skip';
   push(); // make sure today's numbers are up there
@@ -1301,6 +1322,7 @@ function renderSettings() {
   return `<div class="screen"><h1>${t('Settings', 'הגדרות')} ⚙️</h1>
     <div class="pills" role="navigation" aria-label="${t('Jump to', 'קפיצה אל')}">${jump('set-me', t('😎 Profile', '😎 פרופיל'))}${jump('set-look', t('🎨 Look', '🎨 מראה'))}${jump('set-goals', t('🎯 Targets', '🎯 יעדים'))}${jump('set-prod', t('🏷️ Products', '🏷️ מוצרים'))}${jump('set-backup', t('💾 Backup', '💾 גיבוי'))}</div>
     ${accountCard()}
+    ${notifCard()}
     <div class="sun" id="set-me" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--on) 10%, transparent)">😎</div>
       <div class="grow"><h2>${esc(p.name)}</h2><div class="soft small">${p.sex === 'male' ? t('Male', 'זכר') : t('Female', 'נקבה')} · ${p.age} · ${p.heightCm} ${t('cm', 'ס״מ')} · ${actLabels()[p.activity][0]}</div>
       <div class="soft small">${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</div></div></div>
@@ -1336,7 +1358,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v53</div>
+    <div class="muted tiny center">Kalo web · v54</div>
   </div>`;
 }
 
@@ -1949,6 +1971,8 @@ Object.assign(ACT, {
   },
   // deletes the account and everything Kalo keeps for it in the cloud, then this device's copy
   connectWidget() { return connectWidgetNow(); },
+  connectNotif() { return connectNotifNow(); },
+  notifToggle(k) { D.settings.notif = { ...notifPrefs(), [k]: !notifPrefs()[k] }; save(); },
   deleteAccount() {
     if (!CLOUD.user) return 'skip';
     dialog(t('Delete your account?', 'למחוק את החשבון?'), `<p>${t('This permanently deletes your Kalo account and all its data — profile, food log, workouts, weights — from the cloud and from this device. It can’t be undone.', 'פעולה זו מוחקת לצמיתות את חשבון Kalo ואת כל הנתונים שלו — פרופיל, יומן אוכל, אימונים ומשקלים — מהענן ומהמכשיר הזה. אי אפשר לבטל.')}</p>`,
@@ -2507,6 +2531,7 @@ document.addEventListener('click', (e) => {
 function openShortcut(go) {
   if (go === 'widget') { U.tab = 'settings'; render(); setTimeout(() => $('#acct-card')?.scrollIntoView({ block: 'center' }), 300); }
   else if (go === 'scan') openScanner(false);
+  else if (go === 'pet') { U.tab = petOn() && D.pet ? 'pet' : 'home'; render(); }
   else if (go === 'find') { ACT.openAdd(); render(); }
   else if (go === 'weight') ACT.logWeight();
   // the camera can only open from a tap, so ask for one
