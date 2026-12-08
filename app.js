@@ -155,7 +155,7 @@ async function push() {
   b.set(fs.doc(db, 'users', uid), { json: mj, rev: myRev });
   next.main = mj;
   CLOUD.status = 'syncing'; refreshAccount();
-  try { await b.commit(); lastPushed = next; D.cloudRev = myRev; DB.set('state', D); CLOUD.status = 'synced'; CLOUD.at = Date.now(); }
+  try { await b.commit(); lastPushed = next; D.cloudRev = myRev; DB.set('state', D); CLOUD.status = 'synced'; CLOUD.at = Date.now(); boardPush(); }
   catch (e) { console.error(e); CLOUD.status = 'error'; }
   refreshAccount();
 }
@@ -175,6 +175,7 @@ function applyCloud(c) {
   D.settings = Object.assign(defaults().settings, c.st.settings || {}, keep);
   lastPushed = c.pushed;
   if (D.profile) U.ob = null;
+  if (D.pet && U.ps?.must) { U.ps = null; U.dialog = null; } // adopted on another device
   DB.set('state', D); render();
 }
 // first sign-in on a device that already has data: keep both (the account's profile and settings win)
@@ -204,7 +205,7 @@ async function onUser(user) {
       if (!U.ob.name) U.ob.name = (user.displayName || '').split(' ')[0];
       render();
     }
-    await push();
+    await push(); boardPush();
     CLOUD.status = 'synced'; CLOUD.at = Date.now(); refreshAccount();
     if (wantDelete) { wantDelete = false; ACT.deleteAccount(); render(); } // came from the "delete my account" web link
     // changes made on another device show up here
@@ -353,6 +354,7 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   workouts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M4 9l5-5M15 20l5-5M2.5 11.5l2-2M19.5 14.5l2-2M9.5 2.5l-2 2M16.5 21.5l-2-2"/></svg>',
   progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M9 9a3 3 0 0 1 6 0M12 9l1.5-1.5"/></svg>',
+  pet: '<svg viewBox="0 0 24 24" fill="currentColor"><ellipse cx="12" cy="16.5" rx="4.6" ry="3.8"/><ellipse cx="5.6" cy="10.6" rx="2" ry="2.5"/><ellipse cx="18.4" cy="10.6" rx="2" ry="2.5"/><ellipse cx="9.2" cy="6.4" rx="2" ry="2.6"/><ellipse cx="14.8" cy="6.4" rx="2" ry="2.6"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
 };
@@ -390,7 +392,8 @@ function render() {
   else if (U.find) html = renderFind();
   else if (U.editor) html = renderEditor();
   else {
-    html = { home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings }[U.tab]() + renderNav();
+    if (U.tab === 'pet' && !petOn()) U.tab = 'home';
+    html = TAB_SCREEN()[U.tab]() + renderNav();
   }
   const deep = !!(U.review || U.editor || U.common || U.find);
   const sk = key + !!U.review + !!U.editor + !!U.common + !!U.find;
@@ -415,7 +418,9 @@ function render() {
   syncBack();
 }
 
-const TABS = ['home', 'workouts', 'progress', 'settings'];
+// the pet has its own tab — only for people who chose it when they signed up (or turned it on later)
+const petOn = () => D.settings.petTab ?? !!D.pet;
+const TABS = { indexOf: (k) => tabList().indexOf(k) }; const tabList = () => ['home', 'workouts', 'progress', ...(petOn() ? ['pet'] : []), 'settings'];
 // the on-screen keyboard shrinks the page on Android: remember the full height to tell
 let fullH = innerHeight; addEventListener('resize', () => { if (innerHeight > fullH) fullH = innerHeight; });
 const keyboardUp = () => innerHeight < fullH - 120 || (window.visualViewport && visualViewport.height < fullH - 120) || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
@@ -423,7 +428,7 @@ let noAnim = false; // a finger swipe already did the animation
 
 // ---- swipe left / right between the tabs; the page follows the finger ----
 let SW = null, swiping = false;
-const TAB_SCREEN = () => ({ home: renderHome, workouts: renderWorkouts, progress: renderProgress, settings: renderSettings });
+const TAB_SCREEN = () => ({ home: renderHome, workouts: renderWorkouts, progress: renderProgress, pet: renderPet, settings: renderSettings });
 const swipeOK = (e) => D.profile && !U.ob && !U.review && !U.editor && !U.common && !U.find && !U.sheet && !U.dialog && !U.busy && !U.viewer && !U.scanner && !swiping
   && !e.target.closest('input, textarea, select, .daystrip, .pills, .themes, .nav, .scrim, [data-noswipe]');
 document.addEventListener('touchstart', (e) => {
@@ -447,7 +452,7 @@ document.addEventListener('touchmove', (e) => {
   if (SW.side !== sign) { // build the tab that's coming in from that side
     SW.side = sign; SW.nb?.remove(); SW.nb = null;
     const dir = document.documentElement.dir === 'rtl' ? -1 : 1;
-    SW.target = TABS[TABS.indexOf(U.tab) - sign * dir] || null;
+    SW.target = tabList()[tabList().indexOf(U.tab) - sign * dir] || null;
     if (SW.target) {
       const nb = document.createElement('div'); nb.className = 'swipe-nb'; nb.setAttribute('aria-hidden', 'true');
       nb.innerHTML = `<div class="leaver-in">${TAB_SCREEN()[SW.target]()}</div>`; document.body.appendChild(nb); hydrateImages(); SW.nb = nb;
@@ -546,6 +551,7 @@ function renderOv() {
   }
   ov.classList.toggle('still', !changed);
   lastOv = k; ov.innerHTML = html;
+  mountPet();
   // keyboards and screen readers land inside what just opened
   if (changed) ov.querySelector('.dialog .acts button.accent, .dialog .acts button:last-child, .sheet [data-a]:not(.scrim)')?.focus({ preventScroll: true });
 }
@@ -557,10 +563,11 @@ function leave(scrim) {
 
 function renderNav() {
   const item = (id, en, h) => `<button class="nav-item ${U.tab === id ? 'on' : ''}" data-a="tab" data-arg="${id}"${U.tab === id ? ' aria-current="page"' : ''}>${ICON[id]}<span>${t(en, h)}</span></button>`;
-  const slot = { home: 0, workouts: 1, progress: 3, settings: 4 }[U.tab] ?? 0;
-  return `<nav class="nav"><div class="nav-in"><span class="nav-ind" data-slot="${slot}" style="--slot:${slot}"></span>${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
+  const pet = petOn(), n = pet ? 6 : 5;
+  const slot = { home: 0, workouts: 1, progress: 3, pet: 4, settings: pet ? 5 : 4 }[U.tab] ?? 0;
+  return `<nav class="nav"><div class="nav-in" style="--n:${n}"><span class="nav-ind" data-slot="${slot}" style="--slot:${slot}"></span>${item('home', 'Home', 'בית')}${item('workouts', 'Workouts', 'אימונים')}
     <div class="nav-add"><button data-a="openAdd" aria-label="${t('Add food', 'הוספת אוכל')}">${ICON.plus}</button></div>
-    ${item('progress', 'Progress', 'התקדמות')}${item('settings', 'Settings', 'הגדרות')}</div></nav>`;
+    ${item('progress', 'Progress', 'התקדמות')}${pet ? item('pet', 'Pet', 'החיה') : ''}${item('settings', 'Settings', 'הגדרות')}</div></nav>`;
 }
 
 function renderOverlays() {
@@ -595,7 +602,287 @@ function renderOverlays() {
 }
 
 
+// ============================ KALO PET ============================
+// The pet mirrors the last two weeks: eating over the goal makes it chubby, far under makes it weak,
+// workouts make it strong, skipped days make it neglected, a streak makes it happy. XP over all time = levels.
+// Things to wear unlock from real progress (days logged, streaks, days on target, workouts, weigh-ins).
+// a full day of everything earns ~35 coins: the beach takes about 2 weeks of keeping it up, space about 2 months
+const PET_SCENES = [['meadow', 'Meadow', 'אחו', '🌼', 0], ['sea', 'Beach', 'ים', '🏝️', 300], ['snow', 'Snow', 'שלג', '❄️', 500], ['sakura', 'Blossom', 'פריחה', '🌸', 800], ['space', 'Space', 'חלל', '🪐', 2000]];
+// [id, English, Hebrew, spot, price in coins, colour can be picked]
+const PET_ITEMS = [
+  ['band', 'Sweatband', 'סרט זיעה', 'head', 60, true],
+  ['bow', 'Bow', 'פפיון', 'head', 60, true],
+  ['hat', 'Party hat', 'כובע מסיבה', 'head', 100, true],
+  ['beanie', 'Beanie', 'כובע גרב', 'head', 200, true],
+  ['flowers', 'Flower crown', 'זר פרחים', 'head', 350, false],
+  ['phones', 'Headphones', 'אוזניות', 'head', 450, true],
+  ['crown', 'Crown', 'כתר', 'head', 1500, false],
+  ['glasses', 'Sunglasses', 'משקפי שמש', 'face', 150, true],
+  ['collar', 'Collar', 'קולר', 'neck', 100, true],
+  ['bowtie', 'Bow tie', 'עניבת פרפר', 'neck', 200, true],
+  ['scarf', 'Scarf', 'צעיף', 'neck', 250, true],
+  ['medal', 'Gold medal', 'מדליית זהב', 'neck', 700, true],
+  ['cape', 'Hero cape', 'גלימת גיבור', 'back', 1000, true],
+];
+// ---- coins: earned every day you keep it up, spent on things to wear and worlds ----
+const PET_COIN = { log: 5, target: 10, protein: 5, workout: 10, weigh: 3, week: 25 };
+const COIN_WHY = { log: ['Logged your day', 'תיעדת את היום'], target: ['Calories on target (90–110%)', 'קלוריות ביעד (90–110%)'], protein: ['Hit your protein goal', 'הגעת ליעד החלבון'],
+  workout: ['Worked out', 'התאמנת'], weigh: ['Weighed in', 'נשקלת'], week: ['7 days in a row bonus', 'בונוס 7 ימים ברצף'] };
+// the app owner's account (Firebase user id, not an email) has unlimited coins
+const COIN_VIP = ['e0FzKM06A4U8Lu6oOVHRIKU4JMl2'];
+const coinTxt = (c) => (c.vip ? '∞' : grouped(c.bal));
+// counted from the day the pet was adopted, from the real log (so it can't be gamed by tapping)
+function petCoins() {
+  const p = D.profile || {}, goal = p.calorieGoal || 2000, pgoal = p.proteinG || 0, td = today(), from = D.pet?.born || td;
+  const by = {}; D.foods.forEach((f) => { if (f.date < from) return; const d = (by[f.date] ||= { kcal: 0, prot: 0, n: 0 }); d.kcal += f.calories || 0; d.prot += f.protein || 0; d.n++; });
+  const wk = new Set(D.workouts.map((w) => w.date)), wt = new Set(D.weights.map((w) => w.date));
+  let earned = 0, run = 0, todayL = [];
+  for (let d = from; d <= td; d = addDays(d, 1)) {
+    const x = by[d], full = x && x.n >= 2 && x.kcal >= goal * 0.5, L = [];
+    if (full) { L.push('log'); const r = x.kcal / goal; if (r >= 0.9 && r <= 1.1) L.push('target'); if (pgoal && x.prot >= pgoal * 0.9) L.push('protein'); run++; if (run % 7 === 0) L.push('week'); }
+    else if (d < td) run = 0;
+    if (wk.has(d)) L.push('workout'); if (wt.has(d)) L.push('weigh');
+    earned += L.reduce((a, k) => a + PET_COIN[k], 0); if (d === td) todayL = L;
+  }
+  const vip = COIN_VIP.includes(CLOUD.user?.uid);
+  return { earned, vip, bal: vip ? 1e9 : Math.max(0, earned - (D.pet?.spent || 0)), today: todayL, todaySum: todayL.reduce((a, k) => a + PET_COIN[k], 0) };
+}
+const priceOf = (id) => (id.startsWith('scene:') ? PET_SCENES.find((x) => x[0] === id.slice(6))?.[4] : petItem(id)?.[4]) ?? 0;
+const ownName = (id) => { const x = id.startsWith('scene:') ? PET_SCENES.find((y) => y[0] === id.slice(6)) : petItem(id); return x ? (he ? x[2] : x[1]) : id; };
+const PET_ITEM_COLORS = ['#ff4d6d', '#ff9f43', '#ffd23f', '#2ecc71', '#3d8bff', '#9b5de5', '#ff8fc7', '#ffffff', '#2b2b30'];
+const PET_EYES = [['#2a1a12', 1], ['#4aa3ff', 1], ['#7ccf6a', 1], ['#f5c542', 1], ['#d6456a', 1], ['#9b6bff', 6]];
+function petStats() {
+  const p = D.profile, goal = p.calorieGoal || 2000, td = today(), start = D.startDate || td;
+  const by = {}; D.foods.forEach((f) => { const d = (by[f.date] ||= { kcal: 0, n: 0 }); d.kcal += f.calories || 0; d.n++; });
+  const wk = new Set(D.workouts.map((w) => w.date)), wt = new Set(D.weights.map((w) => w.date));
+  const full = (d) => by[d] && by[d].n >= 2 && by[d].kcal >= goal * 0.5; // a real day of logging, not one snack
+  // last 14 days (today only counts once you're already over the goal)
+  const recent = []; for (let i = 14; i >= 0; i--) { const d = addDays(td, -i); if (d >= start && (d !== td || (by[d]?.kcal || 0) > goal * 1.05)) recent.push(d); }
+  let overSum = 0, underN = 0, missN = 0, w = 0;
+  recent.forEach((d, i) => { const k = 0.5 + i / Math.max(1, recent.length); w += k;
+    if (!full(d)) { missN++; return; }
+    const r = by[d].kcal / goal; overSum += Math.max(0, r - 1.05) * k; if (r < 0.7) underN++; });
+  const fat = clamp(w ? overSum / w / 0.18 : 0, 0, 1);
+  const under = clamp(recent.length ? underN / recent.length * 2 : 0, 0, 1);
+  let since = 14; for (let i = 0; i < 14; i++) if (by[addDays(td, -i)]) { since = i; break; }
+  const neglect = clamp((since - 1) / 3, 0, 1);
+  const muscle = clamp(D.workouts.filter((x) => x.date >= addDays(td, -14)).length / 6, 0, 1);
+  const st = streak(), missF = recent.length ? missN / recent.length : 0;
+  const health = Math.round(clamp(100 - fat * 45 - under * 35 - neglect * 40 - missF * 20, 5, 100));
+  const mood = clamp(0.45 + st * 0.08 - neglect * 0.9 - fat * 0.25 - under * 0.2 + muscle * 0.1, 0, 1);
+  // XP: every day since you started
+  let xp = 0;
+  for (let d = start; d <= td; d = addDays(d, 1)) {
+    if (full(d)) { xp += 10; const r = by[d].kcal / goal; if (r >= 0.9 && r <= 1.1) xp += 15; else if (r > 1.15) xp -= 8; else if (r < 0.7) xp -= 5; }
+    else if (d < td) xp -= 6;
+    if (wk.has(d)) xp += 10; if (wt.has(d)) xp += 5;
+  }
+  xp = Math.max(0, xp);
+  const level = 1 + Math.floor(Math.sqrt(xp / 40)), lo = 40 * (level - 1) ** 2, hi = 40 * level ** 2;
+  return { fat, under, neglect, muscle, mood, health, streak: st, xp, level, next: hi - xp, prog: (xp - lo) / (hi - lo), stage: level >= 10 ? 'legend' : level >= 4 ? 'adult' : 'young' };
+}
+// lifetime progress, for unlocking things
+function petAch() {
+  const goal = D.profile.calorieGoal || 2000, by = {};
+  D.foods.forEach((f) => { const d = (by[f.date] ||= { kcal: 0, n: 0 }); d.kcal += f.calories || 0; d.n++; });
+  const days = Object.keys(by).sort(); let best = 0, run = 0, prev = null;
+  days.forEach((d) => { run = prev && addDays(prev, 1) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; });
+  return { lv: petStats().level, days: days.length, streak: Math.max(best, streak()), workouts: D.workouts.length, weighins: D.weights.length,
+    target: days.filter((d) => by[d].n >= 2 && by[d].kcal >= goal * 0.9 && by[d].kcal <= goal * 1.1).length };
+}
+function petReq(req, a) {
+  const [k, n] = Object.entries(req)[0], have = a[k] || 0;
+  const label = { lv: t(`Level ${n}`, `רמה ${n}`), days: t(`${n} days logged`, `${n} ימי תיעוד`), streak: t(`${n}-day streak`, `רצף של ${n} ימים`), workouts: t(`${n} workouts`, `${n} אימונים`), target: t(`${n} days on target`, `${n} ימים ביעד`), weighins: t(`${n} weigh-ins`, `${n} שקילות`) }[k];
+  return { ok: have >= n, label, have: Math.min(have, n), n, ratio: Math.min(1, have / n) };
+}
+const petItem = (id) => PET_ITEMS.find((x) => x[0] === id);
+const petOwns = (id) => !!U.petDemo || priceOf(id) === 0 || (D.pet?.unlocked || []).includes(id);
+// older prototype pets (the glTF fox) move to the new animals
+function petFix() {
+  const p = D.pet; if (!p) return;
+  if (p.look && (p.look.main || p.look.second || p.look.eye)) { p.look = { kind: p.look.kind, variant: p.look.variant }; save(); }
+  if (p.look && PM?.SPECIES && !PM.SPECIES[p.look.kind]?.v[p.look.variant]) { p.look.variant = Object.keys(PM.SPECIES[p.look.kind].v)[0]; save(); }
+  if (p.look) return;
+  p.look = { kind: 'fox', variant: 'red' }; p.gender ||= 'm'; p.unlocked ||= [];
+  p.acc = (p.acc || []).filter((id) => typeof id === 'string' && petItem(id)).map((id) => ({ id, color: '#9b5de5' }));
+  delete p.color; save();
+}
+const petSrc = () => (U.ps && U.dialog ? U.ps.draft : D.pet);
+const pg = (m, f) => (petSrc()?.gender === 'f' ? f : m);
+function petState() {
+  const s = { ...petStats(), ...(U.petDemo || {}) };
+  if (U.petDemo) s.health = Math.round(clamp(100 - s.fat * 45 - s.under * 35 - s.neglect * 40, 5, 100));
+  const p = petSrc() || {};
+  return { ...s, look: p.look || { kind: 'dog', variant: 'golden' }, acc: p.acc || [], scene: p.scene || 'meadow' };
+}
+function petMood(s, n) {
+  if (s.neglect > 0.75) return t(`${n} fell asleep waiting for you… log something to wake ${pg('him', 'her')} 💤`, `${n} ${pg('נרדם', 'נרדמה')} מרוב המתנה… תעדו משהו כדי ${pg('להעיר אותו', 'להעיר אותה')} 💤`);
+  if (s.neglect > 0.35) return t(`${n} feels a bit forgotten. Log today's food 🥺`, `${n} ${pg('מרגיש קצת נשכח', 'מרגישה קצת נשכחת')}. תעדו את האוכל של היום 🥺`);
+  if (s.under > 0.5) return t(`${n} is weak — you're eating too little. Fuel up! 🍽️`, `${n} ${pg('חלש', 'חלשה')} — אוכלים מעט מדי. צריך דלק! 🍽️`);
+  if (s.fat > 0.6) return t(`${n} is getting chubby… a few days on target will fix it 💪`, `${n} ${pg('משמין', 'משמינה')}… כמה ימים ביעד ${pg('יחזירו אותו', 'יחזירו אותה')} לכושר 💪`);
+  if (s.fat > 0.25) return t(`${n} put on a little weight. Stay on target 🎯`, `${n} ${pg('עלה', 'עלתה')} קצת במשקל. שומרים על היעד 🎯`);
+  if (s.stage === 'legend') return t(`${n} is legendary. Look at that shine ✨`, `${n} ${pg('אגדי', 'אגדית')}. תראו איך ${pg('הוא זוהר', 'היא זוהרת')} ✨`);
+  if (s.muscle > 0.55) return t(`${n} is ripped from your workouts 🏋️`, `${n} ${pg('חטוב', 'חטובה')} מהאימונים שלך 🏋️`);
+  if (s.mood > 0.75) return t(`${n} is so happy! ${s.streak} days in a row 🔥`, `${n} ${pg('מאושר', 'מאושרת')}! ${s.streak} ימים ברצף 🔥`);
+  return t(`${n} is doing fine. Keep logging to level up ⭐`, `${n} ${pg('מרגיש', 'מרגישה')} טוב. ממשיכים לתעד כדי לעלות רמה ⭐`);
+}
+function petCard() {
+  if (!D.pet) return `<div class="card pet-card pet-empty"><div class="over">KALO PET</div>
+    <h2 style="margin:4px 0 6px">${t('Adopt a buddy 🐾', 'אמצו חבר 🐾')}</h2>
+    <div class="muted small" style="margin-bottom:12px">${t('A 3D pet that lives on how well you keep up: on target it thrives and levels up, over the goal it gets chubby, skip days and it gets neglected. Dogs, cats, a fox, bunny, panda, hamster, frog, parrot or penguin.', 'חיית מחמד בתלת-ממד שחיה לפי ההקפדה שלך: ביעד היא פורחת ועולה רמות, מעל היעד היא משמינה, ובימים שמדלגים היא מוזנחת. כלבים, חתולים, שועל, ארנב, פנדה, אוגר, צפרדע, תוכי או פינגווין.')}</div>
+    <button class="btn" data-a="petAdopt">${t('Choose your pet', 'בחירת חיה')}</button></div>`;
+  petFix();
+  const s = petState(), n = esc(D.pet.name), coins = petCoins();
+  // only wear what's really owned
+  if (!U.petDemo && (D.pet.acc || []).some((x) => !petOwns(x.id))) { D.pet.acc = D.pet.acc.filter((x) => petOwns(x.id)); save(); }
+  if (!U.petDemo && !petOwns('scene:' + (D.pet.scene || 'meadow'))) { D.pet.scene = 'meadow'; save(); }
+  // the cheapest thing still to buy = the next goal
+  const nextUp = [...PET_ITEMS.map((x) => x[0]), ...PET_SCENES.map((x) => 'scene:' + x[0])].filter((id) => !petOwns(id)).sort((p, q) => priceOf(p) - priceOf(q))[0];
+  const bar = (ic, l, v, c) => `<div class="pstat"><span class="pl">${ic} ${l}</span><span class="pb"><i style="width:${Math.round(v)}%;background:${c}"></i></span><span class="pv">${Math.round(v)}</span></div>`;
+  const stage = { young: pg(t('Pup', 'גור'), t('Pup', 'גורה')), adult: pg(t('Grown', 'בוגר'), t('Grown', 'בוגרת')), legend: pg(t('Legend', 'אגדי'), t('Legend', 'אגדית')) }[s.stage];
+  const em = PET_EMOJI[D.pet.look.kind] || PM?.SPECIES?.[D.pet.look.kind]?.e || '🐾';
+  return `<div class="card pet-card${U.petDemo ? ' demo' : ''}">
+    <div class="row between"><div class="grow"><div class="over">KALO PET · ${stage}${U.petDemo ? ' · DEMO' : ''}</div><h2>${em} ${n} <span class="plv">${t('Lv', 'רמה')} ${s.level}</span></h2></div>
+      <button class="iconbtn" data-a="petDesign" aria-label="${t('Customize', 'עיצוב')}">🎨</button></div>
+    <div id="pet-slot" class="pet-slot" data-noswipe role="img" aria-label="${esc(petMood(s, D.pet.name))}"><div class="pet-load"><div class="spinner"></div></div><div class="pet-hint">${t('↔ drag to turn · tap to pet', '↔ גררו לסיבוב · הקישו ללטף')}</div></div>
+    <div class="pet-msg">${petMood(s, n)}</div>
+    <div class="pstats">${bar('❤️', t('Health', 'בריאות'), s.health, 'var(--danger)')}${bar('😊', t('Mood', 'מצב רוח'), s.mood * 100, 'var(--accent)')}
+      ${bar('💪', t('Fitness', 'כושר'), s.muscle * 100, 'var(--lilac)')}${bar('⚖️', t('Shape', 'גזרה'), (1 - s.fat) * 100, 'var(--mint)')}</div>
+    <div class="pxp"><span class="pb"><i style="width:${Math.round((U.petDemo ? 0.6 : s.prog) * 100)}%"></i></span><span class="tiny muted">${U.petDemo ? t('Demo mode — not your real data', 'מצב דמו — לא הנתונים האמיתיים שלך') : t(`${s.next} XP to level ${s.level + 1}`, `עוד ${s.next} נק׳ לרמה ${s.level + 1}`)}</span></div>
+    ${U.petDemo ? '' : `<button class="pnext" data-a="petCoins"><span>🪙 <b>${coinTxt(coins)}</b> ${t('coins', 'מטבעות')} · ${t('today', 'היום')} <b class="pgain">+${coins.todaySum}</b></span>${nextUp ? `<span class="muted">${t('Next', 'הבא')}: ${esc(ownName(nextUp))} · 🪙 ${priceOf(nextUp)}</span><span class="pb"><i style="width:${Math.round(Math.min(1, coins.bal / priceOf(nextUp)) * 100)}%"></i></span>` : `<span class="muted">${t('You own everything! 👑', 'יש לך הכול! 👑')}</span>`}</button>`}
+    <div class="row wrap" style="gap:8px;margin-top:10px"><button class="pill" data-a="petDesign">🛍️ ${t('Shop & wear', 'חנות ולבוש')}</button>
+      <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
+}
+let petMod = null, PM = null;
+const petLoad = () => (petMod ||= import('./pet/pet.js?v=12').then((m) => (PM = m)));
+function mountPet() {
+  const slot = $('#pet-prev') || $('#pet-slot'); if (!slot) return;
+  petLoad().then((m) => m.mount(slot, petState())).catch((e) => { console.error(e); slot.innerHTML = `<div class="muted small center" style="padding:40px 10px">${t('Could not load the 3D pet', 'לא ניתן לטעון את החיה')}</div>`; });
+}
+// the pet studio. Adopting: pick the animal, breed, name and gender — once, for good.
+// Afterwards: buy and wear things, pick a world (everything can be previewed first), rename.
+function petStudio() {
+  const ps = U.ps, d = ps.draft, adopt = ps.mode === 'adopt', SP = PM.SPECIES, sp = SP[d.look.kind], tab = adopt ? 'animal' : ps.tab, coins = petCoins();
+  const tabs = [['items', t('🛍️ Wear', '🛍️ לבוש')], ['world', t('🌍 World', '🌍 עולם')], ['pet', t('🐾 Pet', '🐾 החיה')]];
+  const buyBtn = (id) => { const pr = priceOf(id);
+    if (ps.buy === id) return `<button class="pbuy sure" data-a="psBuy" data-arg="${id}">${t('Buy?', 'לקנות?')} 🪙 ${pr}</button>`;
+    return coins.bal >= pr ? `<button class="pbuy" data-a="psBuy" data-arg="${id}">🪙 ${pr}</button>` : `<button class="pbuy" disabled>🔒 🪙 ${pr}</button>`; };
+  const previewing = !adopt && (d.acc.some((x) => !petOwns(x.id)) || !petOwns('scene:' + (d.scene || 'meadow')));
+  let body = `<div id="pet-prev" class="pet-slot pet-prev" data-noswipe><div class="pet-load"><div class="spinner"></div></div></div>
+    ${previewing ? `<div class="ppreview">👀 ${t('Preview only — buy it with coins to keep it. Anything not bought comes off when you save.', 'תצוגה מקדימה בלבד — קונים במטבעות כדי לשמור. מה שלא נקנה יורד בשמירה.')}</div>` : ''}
+    ${adopt ? '' : `<div class="row between pcoins"><span>🪙 <b>${coinTxt(coins)}</b> ${t('coins', 'מטבעות')}</span><button class="link small" data-a="petCoins">${t('How do I earn?', 'איך מרוויחים?')}</button></div>
+    <div class="ptabs" role="tablist">${tabs.map(([k, l]) => `<button class="pill ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}" data-a="psTab" data-arg="${k}">${l}</button>`).join('')}</div>`}`;
+  if (adopt) {
+    body += `<div class="pwarn">⚠️ ${t('You choose once: after adopting, the animal, breed and gender can’t be changed. Things to wear and worlds are bought later with coins you earn.', 'בוחרים פעם אחת: אחרי האימוץ אי אפשר להחליף את החיה, הגזע או המין. פריטים ועולמות קונים אחר כך במטבעות שמרוויחים.')}</div>
+      <div class="pkinds">${Object.entries(SP).map(([k, v]) => `<button class="pkind ${d.look.kind === k ? 'on' : ''}" data-a="psKind" data-arg="${k}"><i>${v.e}</i><span>${he ? v.n[1] : v.n[0]}</span></button>`).join('')}</div>
+      <div class="over" style="margin:14px 0 6px">${t('Breed / type', 'גזע / סוג')}</div>
+      <div class="row wrap" style="gap:10px">${Object.entries(sp.v).map(([k, v]) => `<button class="pvar ${d.look.variant === k ? 'on' : ''}" data-a="psVar" data-arg="${k}"><i style="--a:${v.main};--b:${v.second}"></i><span>${he ? v.n[1] : v.n[0]}</span></button>`).join('')}</div>
+      <div style="height:12px"></div>${field(t('Name', 'שם'), 'ps.draft.name', d.name || '', { type: 'text', ph: t('e.g. Rex', 'למשל רקס') })}
+      <div class="over" style="margin:10px 0 6px">${t('Boy or girl?', 'בן או בת?')}</div>
+      <div class="row" style="gap:8px">${pill(t('♂ Boy', '♂ בן'), d.gender !== 'f', 'psGender', 'm')}${pill(t('♀ Girl', '♀ בת'), d.gender === 'f', 'psGender', 'f')}</div>`;
+  } else if (tab === 'pet') {
+    const v = sp.v[d.look.variant] || Object.values(sp.v)[0];
+    body += `<div class="plocked"><span class="pe">${sp.e}</span><div><b>${he ? sp.n[1] : sp.n[0]} · ${he ? v.n[1] : v.n[0]} · ${d.gender === 'f' ? t('Girl', 'בת') : t('Boy', 'בן')}</b>
+      <div class="muted tiny">🔒 ${t('Chosen for good — the animal, breed and gender can’t be changed.', 'נבחר לתמיד — אי אפשר להחליף חיה, גזע או מין.')}</div></div></div>
+      <div style="height:12px"></div>${field(t('Name', 'שם'), 'ps.draft.name', d.name || '', { type: 'text' })}`;
+  } else if (tab === 'items') {
+    const slots = [['head', t('Head', 'ראש')], ['face', t('Face', 'פנים')], ['neck', t('Neck', 'צוואר')], ['back', t('Back', 'גב')]];
+    body += slots.map(([sl, sn]) => `<div class="over" style="margin:10px 0 6px">${sn}</div><div class="col" style="gap:8px">${PET_ITEMS.filter((x) => x[3] === sl).map(([id, en, h2, , , colorable]) => {
+      const own = petOwns(id), worn = d.acc.find((x) => x.id === id);
+      const sub = own ? (worn ? t('Wearing · tap to take off', 'לבוש · הקישו להוריד') : t('Yours · tap to wear', 'שלך · הקישו ללבוש')) : (worn ? t('👀 Previewing · tap to remove', '👀 בתצוגה · הקישו להוריד') : t('👀 Tap to preview', '👀 הקישו לתצוגה מקדימה'));
+      return `<div class="pitem ${own ? '' : 'locked'}"><div class="row" style="gap:8px"><button class="chip grow ${worn ? 'on' : ''}" data-a="psItem" data-arg="${id}"><b>${he ? h2 : en}</b><span class="sub">${sub}</span></button>${own ? '' : buyBtn(id)}</div>
+        ${worn && colorable ? `<div class="row wrap pswatch">${PET_ITEM_COLORS.map((c) => `<button class="pcol mini ${worn.color === c ? 'on' : ''}" data-a="psItemColor" data-arg="${id}|${c}" style="--c:${c}" aria-label="${c}"><i></i></button>`).join('')}</div>` : ''}</div>`; }).join('')}</div>`).join('');
+  } else {
+    const cur = d.scene || 'meadow';
+    body += `<div class="row wrap" style="gap:8px">${PET_SCENES.map(([id, en, h2, ic, price]) => { const own = petOwns('scene:' + id);
+      return `<button class="pscn ${cur === id ? 'on' : ''}" data-a="psScene" data-arg="${id}" aria-label="${he ? h2 : en}"><i>${ic}</i><span>${he ? h2 : en}</span>${own ? '' : `<em>🔒 🪙${price}</em>`}</button>`; }).join('')}</div>
+      ${petOwns('scene:' + cur) ? '' : `<div class="row between pworldbuy"><span>👀 ${t('Previewing', 'תצוגה מקדימה')}: <b>${esc(ownName('scene:' + cur))}</b></span>${buyBtn('scene:' + cur)}</div>`}`;
+  }
+  dialog(adopt ? t('Choose your buddy 🐾', 'בחירת החבר שלך 🐾') : t('Shop & wear 🛍️', 'חנות ולבוש 🛍️'), body,
+    [...(ps.must ? [] : [{ label: t('Cancel', 'ביטול'), fn: () => { U.ps = null; } }]), { label: adopt ? t('Adopt', 'אימוץ') : t('Save', 'שמירה'), cls: 'accent', fn: () => petSave(adopt) }]);
+}
+function petSave(adopt) {
+  const d = U.ps.draft;
+  d.name = (d.name || '').trim() || (d.gender === 'f' ? t('Luna', 'לונה') : t('Rex', 'רקס'));
+  if (adopt) {
+    const sp = PM.SPECIES[d.look.kind], v = sp.v[d.look.variant];
+    dialog(t('For good? 🐾', 'לתמיד? 🐾'), `<p style="font-size:40px;text-align:center;margin:0">${sp.e}</p><p class="center">${t(`${esc(d.name)} the ${v.n[0]} ${sp.n[0].toLowerCase()} will be your buddy for good. The animal, breed and gender can’t be changed later.`, `${esc(d.name)}, ${sp.n[1]} ${v.n[1]}, ${d.gender === 'f' ? 'תהיה החברה' : 'יהיה החבר'} שלך לתמיד. אי אפשר להחליף אחר כך חיה, גזע או מין.`)}</p>`,
+      [{ label: t('← Back', '→ חזרה'), fn: () => { petStudio(); return 'skip'; } }, { label: t('Yes, adopt', 'כן, לאמץ'), cls: 'accent', fn: () => {
+        U.ps = null; D.pet = { name: d.name, gender: d.gender, look: { kind: d.look.kind, variant: d.look.variant }, acc: [], scene: 'meadow', born: today(), unlocked: [], spent: 0 }; save();
+        toast(t('Welcome home! 🐾 Keep it up every day to earn coins', 'ברוכים הבאים הביתה! 🐾 מתמידים כל יום ומרוויחים מטבעות')); } }]);
+    return 'skip';
+  }
+  U.ps = null;
+  // only what's bought is kept; the look itself never changes
+  D.pet = { ...D.pet, name: d.name, acc: d.acc.filter((x) => petOwns(x.id)), scene: petOwns('scene:' + d.scene) ? d.scene : D.pet.scene || 'meadow' }; save();
+}
+function psRender() { const sc = $('.dialog')?.scrollTop || 0; petStudio(); requestAnimationFrame(() => { const el = $('.dialog'); if (el) el.scrollTop = sc; }); return 'skip'; }
+Object.assign(ACT, {
+  petAdopt(must) { if (D.pet) return 'skip'; petLoad().then(() => { U.ps = { mode: 'adopt', tab: 'animal', must: must === true, draft: { name: '', gender: 'm', look: { kind: 'dog', variant: 'golden' }, acc: [], scene: 'meadow' } }; petStudio(); }); return 'skip'; },
+  petDesign(tab) { petLoad().then(() => { petFix(); const p = D.pet; U.ps = { mode: 'edit', tab: ['items', 'world', 'pet'].includes(tab) ? tab : 'items', draft: JSON.parse(JSON.stringify({ name: p.name, gender: p.gender || 'm', look: p.look, acc: p.acc || [], scene: p.scene || 'meadow' })) }; petStudio(); }); return 'skip'; },
+  psBuy(id) {
+    const ps = U.ps; if (ps.buy !== id) { ps.buy = id; return psRender(); }
+    ps.buy = null; const pr = priceOf(id);
+    if (petCoins().bal < pr || petOwns(id)) return psRender();
+    D.pet.unlocked = [...(D.pet.unlocked || []), id]; D.pet.spent = (D.pet.spent || 0) + pr;
+    if (id.startsWith('scene:')) { ps.draft.scene = id.slice(6); D.pet.scene = id.slice(6); }
+    else { if (!ps.draft.acc.some((x) => x.id === id)) ACT.psItem(id); D.pet.acc = ps.draft.acc.filter((x) => petOwns(x.id)); }
+    save(); toast(t(`🎉 ${ownName(id)} is yours!`, `🎉 ${ownName(id)} שלך!`)); return psRender(); },
+  petCoins() {
+    const c = petCoins(), row = (k) => `<div class="pcoinrow ${c.today.includes(k) ? 'got' : ''}"><span>${c.today.includes(k) ? '✅' : '⬜'} ${t(...COIN_WHY[k])}</span><b>+${PET_COIN[k]}</b></div>`;
+    dialog(t('🪙 Coins', '🪙 מטבעות'), `<div class="center" style="margin-bottom:10px"><div style="font-size:34px;font-weight:900">🪙 ${coinTxt(c)}</div><div class="muted small">${t(`Earned today: +${c.todaySum}`, `הרווחת היום: ‎+${c.todaySum}`)}</div></div>
+      <div class="over">${t('Earn every day you keep it up', 'מרוויחים כל יום שמתמידים')}</div>${['log', 'target', 'protein', 'workout', 'weigh', 'week'].map(row).join('')}
+      <div class="muted tiny" style="margin-top:10px">${t('Coins count from your real log since you adopted your pet. A day counts with at least 2 foods and half your calories. Spend them on things to wear and new worlds — you can preview anything first.', 'המטבעות נספרים מהתיעוד האמיתי שלך מאז האימוץ. יום נחשב עם לפחות 2 מאכלים וחצי מהקלוריות. קונים בהם פריטים ועולמות חדשים — ואפשר לראות כל דבר בתצוגה מקדימה קודם.')}</div>`,
+      [...(U.ps ? [] : [{ label: t('🛍️ Shop', '🛍️ לחנות'), fn: () => ACT.petDesign('items') }]), { label: t('Got it', 'הבנתי'), cls: 'accent', fn: () => { if (U.ps) { petStudio(); return 'skip'; } } }]);
+    return 'skip'; },
+  psTab(k) { U.ps.tab = k; return psRender(); },
+  psKind(k) { if (U.ps.mode !== 'adopt') return 'skip'; U.ps.draft.look = { kind: k, variant: Object.keys(PM.SPECIES[k].v)[0] }; return psRender(); },
+  psVar(k) { if (U.ps.mode !== 'adopt') return 'skip'; U.ps.draft.look = { kind: U.ps.draft.look.kind, variant: k }; return psRender(); },
+  psGender(g) { if (U.ps.mode !== 'adopt') return 'skip'; U.ps.draft.gender = g; return psRender(); },
+  psItem(id) { const d = U.ps.draft, slot = petItem(id)[3];
+    if (d.acc.some((x) => x.id === id)) d.acc = d.acc.filter((x) => x.id !== id);
+    else { d.acc = d.acc.filter((x) => petItem(x.id)?.[3] !== slot); d.acc.push({ id, color: PET_ITEM_COLORS[(PET_ITEMS.indexOf(petItem(id)) * 2) % PET_ITEM_COLORS.length] }); }
+    return psRender(); },
+  psItemColor(arg) { const [id, c] = arg.split('|'), it = U.ps.draft.acc.find((x) => x.id === id); if (it) it.color = c; return psRender(); },
+  psScene(id) { U.ps.draft.scene = id; U.ps.buy = null; return psRender(); },
+  petDemo() {
+    const s = petState(); U.petDemo ||= { fat: s.fat, muscle: s.muscle, neglect: s.neglect, mood: s.mood, under: s.under, stage: s.stage };
+    const d = U.petDemo, sl = (k, en, h2) => `<label class="pslide"><span>${he ? h2 : en}</span><input type="range" min="0" max="100" value="${Math.round(d[k] * 100)}" data-pet="${k}"></label>`;
+    dialog(t('Try the states 🧪', 'לנסות מצבים 🧪'), `<div class="muted small" style="margin-bottom:10px">${t('Prototype only: drag to see how the pet reacts.', 'רק לאב-טיפוס: גררו כדי לראות איך החיה מגיבה.')}</div>
+      ${sl('fat', 'Over the goal (chubby)', 'מעל היעד (השמנה)')}${sl('muscle', 'Workouts (muscle)', 'אימונים (שרירים)')}${sl('neglect', 'Days skipped (neglect)', 'ימים בלי תיעוד (הזנחה)')}${sl('mood', 'Streak (mood)', 'רצף (מצב רוח)')}${sl('under', 'Eating too little (weak)', 'אכילה מעטה מדי (חולשה)')}
+      <div class="over" style="margin:10px 0 6px">${t('Stage', 'שלב')}</div><div class="row" style="gap:8px">${[['young', 'Pup', 'גור'], ['adult', 'Grown', 'בוגר'], ['legend', 'Legend', 'אגדי']].map(([k, en, h2]) => `<button class="pill ${d.stage === k ? 'on' : ''}" data-a="petStage" data-arg="${k}">${he ? h2 : en}</button>`).join('')}</div>
+      <div class="row wrap" style="gap:8px;margin-top:12px">${[['🌟', t('Perfect', 'מושלם'), { fat: 0, muscle: 0.4, neglect: 0, mood: 1, under: 0 }], ['🍔', t('Overeating', 'אכילת יתר'), { fat: 1, muscle: 0, neglect: 0.1, mood: 0.3, under: 0 }], ['🏋️', t('Gym rat', 'חיית חדר כושר'), { fat: 0, muscle: 1, neglect: 0, mood: 0.9, under: 0 }], ['🕸️', t('Abandoned', 'נזנח'), { fat: 0.3, muscle: 0, neglect: 1, mood: 0, under: 0.2 }]].map(([e, l, v], i) => `<button class="pill" data-a="petPreset" data-arg="${i}">${e} ${l}</button>`).join('')}</div>`,
+      [{ label: t('Close', 'סגירה'), cls: 'accent', fn: () => {} }]);
+    return 'skip';
+  },
+  petPreset(i) {
+    const v = [{ fat: 0, muscle: 0.4, neglect: 0, mood: 1, under: 0 }, { fat: 1, muscle: 0, neglect: 0.1, mood: 0.3, under: 0 }, { fat: 0, muscle: 1, neglect: 0, mood: 0.9, under: 0 }, { fat: 0.3, muscle: 0, neglect: 1, mood: 0, under: 0.2 }][+i];
+    Object.assign(U.petDemo, v); $$('[data-pet]').forEach((r) => { r.value = Math.round(U.petDemo[r.dataset.pet] * 100); }); petLive(); return 'skip';
+  },
+  petStage(k, el) { U.petDemo.stage = k; $$('[data-a="petStage"]').forEach((b) => b.classList.toggle('on', b === el)); petLive(); return 'skip'; },
+  petReal() { U.petDemo = null; },
+  petHow() {
+    dialog(t('How your pet works', 'איך החיה עובדת'), `<div class="col small" style="gap:8px">
+      <div>🎯 ${t('<b>Days on target</b> (90–110% of your calories) → healthy, happy, more XP.', '<b>ימים ביעד</b> (90–110% מהקלוריות) ← בריאה, שמחה, יותר נקודות.')}</div>
+      <div>🍔 ${t('<b>Over the goal</b> for days → it slowly gets a round belly. Back on target, it slims down again.', '<b>מעל היעד</b> כמה ימים ← לאט לאט צומחת לה בטן עגולה. חוזרים ליעד, והיא חוזרת לגזרה.')}</div>
+      <div>🥗 ${t('<b>Far too little</b> (under 70%) → it gets weak. Starving doesn’t win here.', '<b>מעט מדי</b> (פחות מ-70%) ← היא נחלשת. הרעבה לא משתלמת כאן.')}</div>
+      <div>🏋️ ${t('<b>Workouts</b> → stronger legs and a sweatband.', '<b>אימונים</b> ← רגליים חזקות יותר וסרט זיעה.')}</div>
+      <div>🕸️ ${t('<b>Days without logging</b> → dull fur, flies, and eventually it curls up asleep.', '<b>ימים בלי תיעוד</b> ← פרווה דהויה, זבובים, ובסוף היא מתכרבלת ונרדמת.')}</div>
+      <div>⭐ ${t('<b>Levels</b>: Pup → Grown (level 4) → Legend (level 10).', '<b>רמות</b>: גור ← בוגר (רמה 4) ← אגדי (רמה 10).')}</div>
+      <div>🪙 ${t('<b>Coins</b> every day you keep it up: logging, calories on target, protein, workouts, weigh-ins and 7-day streaks. Spend them on things to wear and new worlds (space, beach…) — preview first, buy to keep.', '<b>מטבעות</b> בכל יום שמתמידים: תיעוד, קלוריות ביעד, חלבון, אימונים, שקילות ורצף של 7 ימים. קונים בהם פריטים ועולמות חדשים (חלל, ים…) — רואים בתצוגה מקדימה וקונים כדי לשמור.')}</div>
+      <div>🔒 ${t('<b>One pet for good</b>: the animal you adopt can’t be swapped — take care of it!', '<b>חיה אחת לתמיד</b>: את החיה שאימצתם אי אפשר להחליף — תשמרו עליה!')}</div>
+      <div class="muted tiny">${t('A day counts only with at least 2 foods and half your calories logged, so an empty day can’t look perfect.', 'יום נחשב רק אם תועדו לפחות 2 מאכלים וחצי מהקלוריות, כדי שיום ריק לא ייראה מושלם.')}</div></div>`,
+      [{ label: t('Got it', 'הבנתי'), cls: 'accent', fn: () => {} }]);
+    return 'skip';
+  },
+});
+function petLive() { const c = $('.pet-card .pet-msg'); petMod?.then((m) => m.update(petState())); if (c) c.textContent = petMood(petState(), D.pet.name); }
+document.addEventListener('input', (e) => { const k = e.target.dataset?.pet; if (k && U.petDemo) { U.petDemo[k] = e.target.value / 100; petLive(); } });
+
 // ============================ HOME ============================
+function renderPet() {
+  return `<div class="screen"><h1>${t('Kalo Pet', 'החיה שלי')} 🐾</h1>${petCard()}</div>`;
+}
 function renderHome() {
   const p = D.profile, day = U.day;
   const list = D.foods.filter((f) => f.date === day).sort((a, b) => b.time - a.time);
@@ -983,8 +1270,9 @@ function renderSettings() {
 
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
+    ${s.petTab === undefined ? '' : `<div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(s.petTab ? t('On', 'פועל') : t('Off', 'כבוי'), s.petTab, 'petTabToggle', '')}</div>`}
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v44</div>
+    <div class="muted tiny center">Kalo web · v45</div>
   </div>`;
 }
 
@@ -992,8 +1280,8 @@ function renderSettings() {
 const obNew = () => ({ step: 0, name: '', sex: 'male', age: '', height: '', weight: '', goalWeight: '', activity: 1, goal: 'lose', rate: '0.5' });
 function renderOnboarding() {
   const o = U.ob || (U.ob = obNew());
-  const N = 6;
-  const prog = `<div class="prog">${Array.from({ length: N }, (_, i) => `<i class="${i <= o.step - 1 ? 'on' : ''}"></i>`).join('')}</div>`;
+  const N = D.profile ? 6 : 7, shown = D.profile && o.step === 7 ? 6 : o.step;
+  const prog = `<div class="prog">${Array.from({ length: N }, (_, i) => `<i class="${i <= shown - 1 ? 'on' : ''}"></i>`).join('')}</div>`;
   const head = (e, x, sub) => `<div style="font-size:44px">${e}</div><h1>${x}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}`;
   let body = '', next = t('Next', 'הבא'), nextCls = 'btn', back = o.step > 0 || D.profile;
   switch (o.step) {
@@ -1024,8 +1312,10 @@ function renderOnboarding() {
         <div id="rate-hint" class="muted small">${rateHint()}</div>`)
       + field(t('Goal weight', 'משקל יעד'), 'ob.goalWeight', o.goalWeight, { unit: t('kg', 'ק״ג') }); break;
     case 5: body = head('🏃', t('How active are you?', 'כמה את/ה פעיל/ה?'))
-      + `<div class="col">${actLabels().map(([a, b], i) => chip(a, b, o.activity === i, 'obAct', i)).join('')}</div>`; next = t('See my plan ✨', 'לתוכנית שלי ✨'); break;
-    case 6: {
+      + `<div class="col">${actLabels().map(([a, b], i) => chip(a, b, o.activity === i, 'obAct', i)).join('')}</div>`; if (D.profile) next = t('See my plan ✨', 'לתוכנית שלי ✨'); break;
+    case 6: body = head('🐾', t('Want a pet buddy?', 'רוצים חיית מחמד?'), t('Optional — a 3D pet that lives on how well you keep up. It gets its own tab; your home screen stays the same.', 'לא חובה — חיה בתלת-ממד שחיה לפי ההקפדה שלך. היא מקבלת לשונית משלה, והמסך הראשי נשאר כמו שהוא.'))
+      + `<div class="col">${chip(t('Yes, I want a pet 🐶', 'כן, אני רוצה חיה 🐶'), t('Earn coins every day, dress it up, climb the leaderboard', 'מרוויחים מטבעות כל יום, מלבישים ומטפסים בטבלה'), o.pet === true, 'obPet', 'yes')}${chip(t('No thanks', 'לא תודה'), t('Just the calorie tracking', 'רק מעקב קלוריות'), o.pet === false, 'obPet', 'no')}</div>`; break;
+    case 7: {
       const tg = targets(o.sex, num(o.weight), num(o.height), num(o.age), o.activity, o.goal, num(o.rate));
       const diff = Math.abs(num(o.weight) - num(o.goalWeight)), weeks = Math.max(1, Math.ceil(diff / num(o.rate, 0.5)));
       const st = (e, l, v) => `<div class="stat"><div>${e}</div><div class="over">${l}</div><div class="v" style="font-size:22px">${v}</div></div>`;
@@ -1580,7 +1870,9 @@ Object.assign(ACT, {
   obGoal(g) { U.ob.goal = g; if (g === 'gain' && num(U.ob.rate) > 0.5) U.ob.rate = '0.25'; if (g === 'lose' && !num(U.ob.rate)) U.ob.rate = '0.5'; },
   obRate(r) { U.ob.rate = r; },
   obAct(i) { U.ob.activity = +i; },
-  obBack() { if (U.ob.step === 0 || (U.ob.step === 1 && D.profile)) { if (D.profile) U.ob = null; } else U.ob.step--; },
+  obPet(a) { U.ob.pet = a === 'yes'; },
+  petTabToggle() { D.settings.petTab = !D.settings.petTab; save(); },
+  obBack() { if (U.ob.step === 0 || (U.ob.step === 1 && D.profile)) { if (D.profile) U.ob = null; } else U.ob.step -= U.ob.step === 7 && D.profile ? 2 : 1; },
   obNext() {
     const o = U.ob;
     const bad = (m) => { toast(m); return 'skip'; };
@@ -1593,18 +1885,21 @@ Object.assign(ACT, {
     if (o.step === 4 && !(num(o.goalWeight) >= 30 && num(o.goalWeight) <= 300)) return bad(t('Enter your goal weight', 'הזינו משקל יעד'));
     if (o.step === 4 && o.goal !== 'maintain' && !(num(o.rate) >= 0.05 && num(o.rate) <= 1)) return bad(t('Pick a pace between 0.05 and 1 kg a week', 'בחרו קצב בין 0.05 ל-1 ק״ג בשבוע'));
     if (o.step === 4 && o.goal === 'lose' && bmi(num(o.goalWeight), num(o.height)) < 18.5) return bad(t(`That goal is below a healthy weight for your height — the lowest healthy goal is about ${Math.ceil(18.5 * (num(o.height) / 100) ** 2)} kg`, `היעד הזה מתחת למשקל תקין לגובה שלך — היעד הנמוך ביותר שנחשב תקין הוא בערך ${Math.ceil(18.5 * (num(o.height) / 100) ** 2)} ק״ג`));
-    if (o.step < 6) { o.step++; return; }
+    if (o.step === 6 && o.pet === undefined) return bad(t('Pick one 🙂', 'בחרו אחת 🙂'));
+    if (o.step < 7) { o.step += o.step === 5 && D.profile ? 2 : 1; return; } // editing the profile skips the pet question
     const kg = num(o.weight), first = !D.profile;
     D.profile = { name: o.name.trim(), sex: o.sex, age: Math.round(num(o.age)), heightCm: Math.round(num(o.height)), startWeight: first ? kg : D.profile.startWeight, goalWeight: num(o.goalWeight), activity: o.activity, goal: o.goal,
       weeklyRate: o.goal === 'maintain' ? 0.5 : num(o.rate, 0.5), ...targets(o.sex, kg, num(o.height), num(o.age), o.activity, o.goal, o.goal === 'maintain' ? 0 : num(o.rate, 0.5)) };
     if (first) { D.startDate = today(); D.weights.push({ id: uid(), date: today(), kg }); }
     else if (Math.abs(kg - currentWeight()) > 0.05) addWeight(kg);
-    U.ob = null; U.tab = 'home'; U.day = today(); save();
+    if (first) D.settings.petTab = !!o.pet;
+    U.ob = null; U.tab = first && o.pet ? 'pet' : 'home'; U.day = today(); save();
+    if (first && o.pet && !D.pet) setTimeout(() => ACT.petAdopt(), 350);
   },
 });
 // dialog buttons
 ACT.dlg = (i) => { const a = U.dialog.actions[+i]; U.dialog = null; const r = a.fn(); if (r instanceof Promise) r.then(render); };
-ACT.dlgDismiss = () => { U.dialog = null; };
+ACT.dlgDismiss = () => { if (U.ps?.must) return 'skip'; U.dialog = null; };
 
 function addWeight(kg, date = today()) {
   D.weights = D.weights.filter((w) => w.date !== date);
@@ -1964,6 +2259,103 @@ const _dlg = ACT.dlg;
 ACT.dlg = (i) => { if (AMT && $('#amt-in')) AMT.gramsAtClose = amountGrams(); return _dlg(i); };
 
 
+// ============================ PET LEADERBOARD ============================
+// Opt-in. Each player shares one small row in Firestore board/{uid}: a nickname they pick, the pet's name, animal and
+// state, level, XP, streak and health. No food, weight, email or real name. Ranked by XP (or streak / health).
+const PET_EMOJI = { dog: '🐶', cat: '🐱', fox: '🦊', bunny: '🐰', panda: '🐼', hamster: '🐹', frog: '🐸', parrot: '🦜', penguin: '🐧' };
+// [emoji, English, Hebrew (he), Hebrew (she)] — same order of checks as petMood
+const PET_FACES = { sleep: ['💤', 'Asleep', 'נרדם', 'נרדמה'], miss: ['🥺', 'Missing you', 'מתגעגע', 'מתגעגעת'], weak: ['🤒', 'Weak', 'חלש', 'חלשה'],
+  chubby: ['🍔', 'Chubby', 'משמין', 'משמינה'], plump: ['🍩', 'A bit plump', 'עלה קצת', 'עלתה קצת'], legend: ['✨', 'Legendary', 'אגדי', 'אגדית'],
+  fit: ['💪', 'Ripped', 'חטוב', 'חטובה'], happy: ['🔥', 'On fire', 'בשיא', 'בשיא'], ok: ['🙂', 'Doing fine', 'מרגיש טוב', 'מרגישה טוב'] };
+function petFace(s) {
+  return s.neglect > 0.75 ? 'sleep' : s.neglect > 0.35 ? 'miss' : s.under > 0.5 ? 'weak' : s.fat > 0.6 ? 'chubby' : s.fat > 0.25 ? 'plump'
+    : s.stage === 'legend' ? 'legend' : s.muscle > 0.55 ? 'fit' : s.mood > 0.75 ? 'happy' : 'ok';
+}
+const faceLabel = (k, g) => { const f = PET_FACES[k] || PET_FACES.ok; return he ? (g === 'f' ? f[3] : f[2]) : f[1]; };
+// my row, always from the real data (never the demo sliders)
+function boardRow() {
+  const s = petStats(), p = D.pet;
+  return { nick: p.board.nick, pet: String(p.name || '').slice(0, 20), kind: p.look?.kind || 'dog', g: p.gender === 'f' ? 'f' : 'm', st: petFace(s),
+    lv: s.level, xp: Math.round(s.xp), streak: s.streak, hp: s.health };
+}
+let boardLast = '';
+async function boardPush(force) {
+  if (!fb || !CLOUD.user || !D.pet?.board?.on || !D.profile) return;
+  const row = boardRow(), j = JSON.stringify(row);
+  if (!force && j === boardLast) return;
+  await fb.fs.setDoc(fb.fs.doc(fb.db, 'board', CLOUD.user.uid), { ...row, at: Date.now() });
+  boardLast = j;
+}
+const BOARD = { sort: 'xp', rows: null, err: '' };
+async function boardLoad() {
+  BOARD.rows = null; BOARD.err = '';
+  try {
+    const { fs, db } = fb;
+    const snap = await fs.getDocs(fs.query(fs.collection(db, 'board'), fs.orderBy(BOARD.sort, 'desc'), fs.limit(50)));
+    BOARD.rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // not in the top 50: still show where I am
+    const me = CLOUD.user.uid;
+    if (!BOARD.rows.some((r) => r.id === me)) {
+      const mine = await fs.getDoc(fs.doc(db, 'board', me));
+      if (mine.exists()) {
+        const r = mine.data(), above = await fs.getCountFromServer(fs.query(fs.collection(db, 'board'), fs.where(BOARD.sort, '>', r[BOARD.sort])));
+        BOARD.rows.push({ id: me, ...r, rank: above.data().count + 1 });
+      }
+    }
+  } catch (e) { console.error(e); BOARD.err = /permission/i.test(e.code || e.message || '') ? 'rules' : 'net'; }
+}
+function boardDialog() {
+  const p = D.pet, me = CLOUD.user?.uid;
+  const title = t('🏆 Pet leaderboard', '🏆 טבלת המובילים');
+  if (!CLOUD.user) {
+    return dialog(title, `<p>${t('The leaderboard is for players with a Kalo account. Sign in with Google in Settings, then come back to join.', 'טבלת המובילים מיועדת למשתמשים עם חשבון Kalo. התחברו עם Google בהגדרות וחזרו להצטרף.')}</p>`,
+      [{ label: t('Close', 'סגירה'), fn: () => {} }, { label: t('Open Settings', 'להגדרות'), cls: 'accent', fn: () => { U.tab = 'settings'; } }]);
+  }
+  if (!p.board?.on) {
+    U.bnick ??= p.board?.nick || '';
+    return dialog(title, `<p class="small" style="margin-top:0">${t(`Compete with other Kalo players: who keeps their pet the healthiest and highest level? Everyone sees each pet as an emoji with its mood right now.`, `מתחרים עם משתמשי Kalo אחרים: מי שומר על החיה הכי בריאה ובדרגה הכי גבוהה? כולם רואים את החיה של כל אחד כאימוג׳י עם המצב שלה עכשיו.`)}</p>
+      ${field(t('Your nickname on the board', 'הכינוי שלך בטבלה'), 'bnick', U.bnick, { type: 'text', id: 'b-nick', ph: t('e.g. GymFox', 'למשל: שועל_הכושר') })}
+      <div class="lb-share small"><b>${t('Shared with other players:', 'מה רואים שחקנים אחרים:')}</b> ${t('the nickname, your pet’s name, animal and mood, level, XP, streak and health.', 'הכינוי, השם של החיה, סוג החיה ומצב הרוח שלה, רמה, נקודות, רצף ובריאות.')}<br>
+        <b>${t('Never shared:', 'לא משותף לעולם:')}</b> ${t('what you eat, your weight, your email or real name. You can leave any time.', 'מה שאתם אוכלים, המשקל, המייל או השם האמיתי. אפשר לצאת בכל רגע.')}</div>`,
+      [{ label: t('Not now', 'לא עכשיו'), fn: () => {} }, { label: t('Join 🏆', 'הצטרפות 🏆'), cls: 'accent', fn: boardJoin }]);
+  }
+  const medal = (i) => ['🥇', '🥈', '🥉'][i] || `${i + 1}`;
+  const val = (r) => BOARD.sort === 'streak' ? `🔥 ${r.streak}` : BOARD.sort === 'hp' ? `❤️ ${r.hp}` : `⭐ ${grouped(r.xp)}`;
+  const seg = `<div class="seg lb-seg">${[['xp', t('⭐ XP', '⭐ נקודות')], ['streak', t('🔥 Streak', '🔥 רצף')], ['hp', t('❤️ Health', '❤️ בריאות')]].map(([k, l]) => `<button class="${BOARD.sort === k ? 'on' : ''}" data-a="boardSort" data-arg="${k}">${l}</button>`).join('')}</div>`;
+  let list;
+  if (BOARD.err) list = `<div class="muted center small" style="padding:20px 6px">${BOARD.err === 'rules' ? t('The leaderboard isn’t switched on on the server yet.', 'טבלת המובילים עוד לא הופעלה בשרת.') : t('Couldn’t load the leaderboard. Check your connection.', 'לא הצלחנו לטעון את הטבלה. בדקו את החיבור.')}</div>`;
+  else if (!BOARD.rows) list = `<div class="center" style="padding:28px"><div class="spinner" style="margin:auto"></div></div>`;
+  else list = `<div class="lb">${BOARD.rows.map((r, i) => `${r.rank ? '<div class="lb-gap">⋯</div>' : ''}<div class="lb-row${r.id === me ? ' me' : ''}${!r.rank && i < 3 ? ' top' : ''}">
+      <span class="lb-rank">${r.rank ? r.rank : medal(i)}</span>
+      <span class="lb-pet" title="${esc(faceLabel(r.st, r.g))}">${PET_EMOJI[r.kind] || '🐾'}<i>${(PET_FACES[r.st] || PET_FACES.ok)[0]}</i></span>
+      <span class="lb-who"><b>${esc(r.nick)}${r.id === me ? ` <span class="lb-you">${t('you', 'את/ה')}</span>` : ''}</b><span class="muted tiny">${esc(r.pet)} · ${esc(faceLabel(r.st, r.g))} · ${t('Lv', 'רמה')} ${r.lv}</span></span>
+      <span class="lb-val">${val(r)}</span></div>`).join('')}
+      ${BOARD.rows.length < 2 ? `<div class="muted small center" style="padding:12px 6px">${t('You’re the first one here! Tell your friends to join from their pet card 🐾', 'את/ה הראשון/ה כאן! ספרו לחברים להצטרף מכרטיס החיה שלהם 🐾')}</div>` : ''}</div>`;
+  dialog(title, seg + list, [{ label: t('Leave', 'יציאה מהטבלה'), cls: 'danger', fn: boardLeave }, { label: t('Close', 'סגירה'), cls: 'accent', fn: () => {} }]);
+}
+async function boardOpen() {
+  boardDialog();
+  if (!CLOUD.user || !D.pet?.board?.on) return;
+  await boardPush().catch(() => {});
+  await boardLoad();
+  if (U.dialog?.title?.includes('🏆')) boardDialog();
+}
+async function boardJoin() {
+  const nick = String(U.bnick || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+  if (nick.length < 2) { toast(t('Pick a nickname (2+ letters)', 'בחרו כינוי (לפחות 2 תווים)')); boardDialog(); return; }
+  D.pet.board = { on: true, nick }; U.bnick = null; save();
+  try { await boardPush(true); toast(t('You’re on the board 🏆', 'נכנסתם לטבלה 🏆')); }
+  catch (e) { console.error(e); BOARD.err = /permission/i.test(e.code || e.message || '') ? 'rules' : 'net'; }
+  boardOpen();
+}
+async function boardLeave() {
+  D.pet.board = { ...D.pet.board, on: false }; save(); boardLast = '';
+  try { await fb.fs.deleteDoc(fb.fs.doc(fb.db, 'board', CLOUD.user.uid)); toast(t('You left the leaderboard', 'יצאתם מטבלת המובילים')); }
+  catch (e) { console.error(e); }
+}
+ACT.petBoard = () => { BOARD.rows = null; BOARD.err = ''; if (CLOUD.status === 'off' && !fb) fbInit(); boardOpen(); return 'skip'; };
+ACT.boardSort = (k) => { BOARD.sort = k; BOARD.rows = null; boardDialog(); boardLoad().then(() => { if (U.dialog?.title?.includes('🏆')) boardDialog(); }); return 'skip'; };
+
 // ============================ events ============================
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-a]');
@@ -2058,7 +2450,6 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
   } catch (e) {
     console.error(e);
   }
-  delete D.pet; // the pet feature was removed
   D.settings.provider = 'kalo'; delete D.settings.geminiKey; delete D.settings.claudeKey; // only the built-in Kalo AI now
   U.ob = D.profile ? null : undefined;
   if (!D.profile) U.ob = null;
