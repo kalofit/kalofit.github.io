@@ -199,6 +199,11 @@ async function onUser(user) {
       DB.set('state', D); render();
     } else if (c && c.rev > (D.cloudRev || 0)) applyCloud(c);
     else if (c) lastPushed = c.pushed;
+    if (!D.profile && (!U.ob || U.ob.step === 0)) { // new account: go straight to setting up the profile
+      U.ob = U.ob || obNew(); U.ob.step = 1;
+      if (!U.ob.name) U.ob.name = (user.displayName || '').split(' ')[0];
+      render();
+    }
     await push();
     CLOUD.status = 'synced'; CLOUD.at = Date.now(); refreshAccount();
     if (wantDelete) { wantDelete = false; ACT.deleteAccount(); render(); } // came from the "delete my account" web link
@@ -979,17 +984,18 @@ function renderSettings() {
     <div class="row" style="gap:18px;padding:10px 0"><a class="link muted small" href="terms.html" target="_blank" rel="noopener">${t('Terms of use', 'תנאי שימוש')}</a><a class="link muted small" href="privacy.html" target="_blank" rel="noopener">${t('Privacy policy', 'מדיניות פרטיות')}</a></div>
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v43</div>
+    <div class="muted tiny center">Kalo web · v44</div>
   </div>`;
 }
 
 // ============================ ONBOARDING ============================
+const obNew = () => ({ step: 0, name: '', sex: 'male', age: '', height: '', weight: '', goalWeight: '', activity: 1, goal: 'lose', rate: '0.5' });
 function renderOnboarding() {
-  const o = U.ob || (U.ob = { step: 0, name: '', sex: 'male', age: '', height: '', weight: '', goalWeight: '', activity: 1, goal: 'lose', rate: '0.5' });
+  const o = U.ob || (U.ob = obNew());
   const N = 6;
   const prog = `<div class="prog">${Array.from({ length: N }, (_, i) => `<i class="${i <= o.step - 1 ? 'on' : ''}"></i>`).join('')}</div>`;
   const head = (e, x, sub) => `<div style="font-size:44px">${e}</div><h1>${x}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}`;
-  let body = '', next = t('Next', 'הבא'), back = o.step > 0 || D.profile;
+  let body = '', next = t('Next', 'הבא'), nextCls = 'btn', back = o.step > 0 || D.profile;
   switch (o.step) {
     case 0:
       body = `<div class="hero">🍋</div><h1 class="center" style="font-size:38px">Kalo</h1>
@@ -997,8 +1003,13 @@ function renderOnboarding() {
         <div class="row" style="justify-content:center">${pill('English', !he, 'lang', 'en')}${pill('עברית', he, 'lang', 'he')}</div>
         <div class="card col">${[['📸', t('Snap a meal, AI counts the calories', 'צלמו ארוחה, ה-AI סופר קלוריות')], ['🏷️', t('Scan Israeli barcodes', 'סריקת ברקודים ישראליים')], ['⚖️', t('Track weight & progress photos', 'מעקב משקל ותמונות התקדמות')], ['🏋️', t('Log your workouts', 'תיעוד אימונים')]]
           .map(([e, x]) => `<div class="feat"><div class="emoji">${e}</div><b>${x}</b></div>`).join('')}</div>`;
-      body += D.profile ? '' : `<button class="btn ghost" data-a="signIn">${GOOGLE_G} ${t('I already use Kalo — sign in with Google', 'כבר יש לי Kalo — כניסה עם Google')}</button>`;
-      next = t("Let's go 🚀", 'יאללה 🚀'); back = !!D.profile; break;
+      next = t("Let's go 🚀", 'יאללה 🚀'); back = !!D.profile;
+      if (!D.profile && !CLOUD.user) { // sign up with Google (an existing account just signs in and gets its data back)
+        body += `<button class="btn" data-a="signIn">${GOOGLE_G} ${t('Continue with Google', 'המשך עם Google')}</button>
+          <div class="muted tiny center" style="margin-top:-6px">${t('New here or already have an account — both work. Your data is backed up.', 'חדשים או כבר עם חשבון — שניהם עובדים. הנתונים שלכם מגובים.')}</div>`;
+        next = t('Continue without an account', 'המשך בלי חשבון'); nextCls = 'btn ghost';
+      } else if (!D.profile) body += `<div class="muted small center">✅ ${t('Signed in as', 'מחובר/ת בתור')} ${esc(CLOUD.user.email || '')}</div>`;
+      break;
     case 1: body = head('👋', t("What's your name?", 'איך קוראים לך?')) + field('', 'ob.name', o.name, { type: 'text', ph: t('Name', 'שם') }); break;
     case 2: body = head('🙂', t('A bit about you', 'קצת עליך'), t('Used to calculate your calories', 'משמש לחישוב הקלוריות'))
       + `<div class="row">${chip(t('Male', 'זכר'), '', o.sex === 'male', 'obSex', 'male')}${chip(t('Female', 'נקבה'), '', o.sex === 'female', 'obSex', 'female')}</div>`
@@ -1028,7 +1039,7 @@ function renderOnboarding() {
     }
   }
   return `<div class="ob">${o.step > 0 ? prog : ''}<div class="body">${body}</div>
-    <div class="row">${back ? `<button class="btn ghost" style="width:auto;padding:16px 22px" data-a="obBack">←</button>` : ''}<button class="btn" data-a="obNext">${next}</button></div></div>`;
+    <div class="row">${back ? `<button class="btn ghost" style="width:auto;padding:16px 22px" data-a="obBack">←</button>` : ''}<button class="${nextCls}" data-a="obNext">${next}</button></div></div>`;
 }
 
 // ============================ images ============================
