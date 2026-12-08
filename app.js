@@ -174,6 +174,7 @@ function applyCloud(c) {
   D = Object.assign(defaults(), c.st, { foods: c.foods, photos, cloudUid: CLOUD.user.uid, cloudRev: c.rev });
   D.settings = Object.assign(defaults().settings, c.st.settings || {}, keep);
   lastPushed = c.pushed;
+  if (cleanFoods()) lastPushed = {}; // push the cleaned list back
   if (D.profile) U.ob = null;
   if (D.pet && U.ps?.must) { U.ps = null; U.dialog = null; } // adopted on another device
   DB.set('state', D); render();
@@ -1335,7 +1336,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v50</div>
+    <div class="muted tiny center">Kalo web · v51</div>
   </div>`;
 }
 
@@ -1808,6 +1809,8 @@ Object.assign(ACT, {
     const r = U.review;
     if (!String(r.name || '').trim()) { toast(t('Add a name first ✏️', 'הוסיפו שם קודם ✏️')); return 'skip'; }
     if (!r.productOnly && !(num(r.grams) > 0)) { toast(t('Add the weight in grams ⚖️', 'הוסיפו משקל בגרמים ⚖️')); return 'skip'; }
+    { const gg = num(r.grams, 100), m = r.per100g ? 1 : 100 / gg, bad = badFood({ kcal: num(r.calories) * m, protein: num(r.protein) * m, carbs: num(r.carbs) * m, fat: num(r.fat) * m }, r.productOnly ? 100 : gg);
+      if (bad) { alertBox(bad, t('The details aren’t valid 🤔', 'הנתונים לא תקינים 🤔')); return 'skip'; } }
     let checked = { ok: true };
     if (r.barcode && (r.productOnly || r.saveProduct) && r.source !== 'barcode') {
       busy(t('Checking the product… 🔎', 'בודק את המוצר… 🔎'));
@@ -2113,12 +2116,25 @@ let AMT = null; // {food, byUnit}
 // A food for the amount dialog: values per 100 g, plus an optional unit (egg, slice, serving) and its weight
 // { emoji, name, kcal, protein, carbs, fat, unitG, unit }
 const entryName = (f, g) => `${f.name} (${Math.round(g)}${t('g', 'ג׳')})`;
+// ---- limits: no food has more than ~900 kcal or 100 g of nutrients per 100 g, and one entry is at most 5 kg ----
+const MAX_G = 5000;
+function badFood(p100, grams = 100) {
+  const k = num(p100.kcal ?? p100.calories), pr = num(p100.protein), c = num(p100.carbs), f = num(p100.fat);
+  if ([k, pr, c, f, grams].some((x) => !isFinite(x) || x < 0)) return t('Numbers can’t be negative.', 'מספרים לא יכולים להיות שליליים.');
+  if (grams > MAX_G) return t('That’s more than 5 kg in one go — check the amount.', 'זה יותר מ-5 ק״ג בפעם אחת — בדקו את הכמות.');
+  if (k > 900) return t('More than 900 calories per 100 g isn’t possible — even oil is about 884. Check the numbers.', 'יותר מ-900 קלוריות ל-100 ג׳ זה לא אפשרי — אפילו שמן הוא בערך 884. בדקו את המספרים.');
+  if (pr + c + f > 101) return t('Protein, carbs and fat can’t add up to more than 100 g per 100 g.', 'חלבון, פחמימות ושומן לא יכולים לעבור ביחד 100 ג׳ ל-100 ג׳.');
+  return '';
+}
+// impossible entries (e.g. 14 billion kcal from a typo) are dropped — on load and when data comes from the cloud
+function cleanFoods() { const n = D.foods.length; D.foods = D.foods.filter((f) => isFinite(f.calories) && f.calories >= 0 && f.calories <= 20000 && !(num(f.grams) > MAX_G)); return D.foods.length !== n; }
 function logEntry(food, g, extra = {}) {
   const e = { id: uid(), date: U.day, time: Date.now(), imageId: null, source: 'common', ...extra, base: food };
   return applyAmount(e, g);
 }
 function applyAmount(e, g) {
-  const f = e.base, k = g / 100;
+  g = clamp(num(g), 0, MAX_G); const f = e.base, k = g / 100; // last line of defence against impossible numbers
+  for (const [key, max] of [['kcal', 900], ['protein', 100], ['carbs', 100], ['fat', 100]]) f[key] = clamp(num(f[key]), 0, max);
   return Object.assign(e, { grams: g, name: entryName(f, g), calories: Math.round(f.kcal * k), protein: f.protein * k, carbs: f.carbs * k, fat: f.fat * k });
 }
 // older entries have no per-100 g base: read the grams from the name ("Chicken (150g)"), otherwise assume 100 g
@@ -2145,7 +2161,7 @@ function amountDialog(food, { grams = null, title, saveLabel, onSave, onDelete, 
     [...(onDelete ? [{ label: t('Delete', 'מחיקה'), cls: 'danger', fn: onDelete }] : []),
      ...(onEdit ? [{ label: t('✏️ Fix values', '✏️ תיקון ערכים'), fn: onEdit }] : []),
      { label: t('Cancel', 'ביטול'), fn: () => {} },
-     { label: saveLabel, cls: 'accent', fn: () => { const g = AMT.gramsAtClose; if (g > 0) onSave(g); } }]);
+     { label: saveLabel, cls: 'accent', fn: () => { const g = AMT.gramsAtClose; if (g > MAX_G) { alertBox(badFood(food, g)); return; } if (g > 0) onSave(g); } }]);
   LIVE.amt();
 }
 // fix a logged food: name and the numbers for the amount that was eaten (e.g. protein typed into carbs)
@@ -2165,7 +2181,8 @@ function editValues(e) {
       const val = (id) => ($('#' + id)?.value || '').trim();
       const grams = num(val('ev-g')), kcal = num(val('ev-kcal')), name = val('ev-name') || b.name;
       if (!(grams > 0) || !(kcal >= 0) || val('ev-kcal') === '') { toast(t('Enter the amount and the calories', 'הזינו כמות וקלוריות')); return; }
-      const m = 100 / grams;
+      const m = 100 / grams, bad = badFood({ kcal: kcal * m, protein: num(val('ev-p')) * m, carbs: num(val('ev-c')) * m, fat: num(val('ev-f')) * m }, grams);
+      if (bad) { alertBox(bad); return; }
       e.base = { ...b, name, kcal: kcal * m, protein: num(val('ev-p')) * m, carbs: num(val('ev-c')) * m, fat: num(val('ev-f')) * m };
       applyAmount(e, grams); save(); toast(t('Updated ✅', 'עודכן ✅'));
     } }]);
@@ -2357,6 +2374,7 @@ function customEditor(f) {
         toast(t('Add a name, calories per 100 g, and the unit weight if you set a unit', 'הוסיפו שם, קלוריות ל-100 ג׳ ומשקל יחידה אם הגדרתם יחידה'));
         return customEditor({ ...next, id: f.id });
       }
+      const bad = badFood(next, next.unitG || 100); if (bad) { alertBox(bad); return customEditor({ ...next, id: f.id }); }
       D.customFoods = [next, ...(D.customFoods || []).filter((x) => x.id !== next.id)];
       if (U.common) U.common.cat = 'mine'; save(); toast(t('Saved! ⭐', 'נשמר! ⭐'));
     } },
@@ -2565,6 +2583,7 @@ setInterval(() => { const tdy = today(); if (tdy !== realToday) { realToday = td
     console.error(e);
   }
   D.settings.provider = 'kalo'; delete D.settings.geminiKey; delete D.settings.claudeKey; // only the built-in Kalo AI now
+  if (cleanFoods()) { save(); setTimeout(() => toast(t('Removed an entry with impossible numbers', 'הוסר רישום עם מספרים לא אפשריים')), 1500); }
   U.ob = D.profile ? null : undefined;
   if (!D.profile) U.ob = null;
   render();
