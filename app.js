@@ -1138,7 +1138,7 @@ function renderWorkouts() {
     ${list.length ? list.map((w) => `<div class="card tap" data-a="editWorkout" data-arg="${w.id}">
       <div class="row"><div class="emoji">${wEmoji(w.name)}</div><div class="grow"><div class="bold ellipsis">${esc(w.name)}</div>
         <div class="muted tiny">${esc(w.date === today() ? t('Today', 'היום') : dfmt(w.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${w.minutes ? ` · ${w.minutes} ${t('min', 'דק׳')}` : ''}</div></div>
-        <button class="pill" data-a="repeatWorkout" data-arg="${w.id}">🔁 ${t('Repeat', 'חזרה')}</button></div>
+        ${workoutMuscles(w).length ? `<button class="pill" data-a="workoutMuscles" data-arg="${w.id}" aria-label="${t('Muscles worked', 'שרירים שעבדו')}">💪</button>` : ''}<button class="pill" data-a="repeatWorkout" data-arg="${w.id}">🔁 ${t('Repeat', 'חזרה')}</button></div>
       <div class="row wrap" style="gap:6px;margin-top:10px"><span class="spill">${w.exercises.length} ${t('exercises', 'תרגילים')}</span>${setCount(w) ? `<span class="spill">${setCount(w)} ${t('sets', 'סטים')}</span>` : ''}${volume(w) ? `<span class="spill">${grouped(volume(w))} ${t('kg', 'ק״ג')}</span>` : ''}
         ${w.exercises.filter((e) => e.cardio && num(e.dist)).map((e) => `<span class="spill">${cardioOf(e)?.[3] || ''} ${fmt(num(e.dist), 2)} ${distLabel(cardioOf(e)?.[5])}</span>`).join('')}${burned(w) ? `<span class="spill">🔥 ${grouped(burned(w))} ${t('kcal', 'קק״ל')}</span>` : ''}</div>
       ${w.exercises.length ? `<div class="muted small ellipsis" style="margin-top:8px">${esc(w.exercises.map((e) => e.name).join(' · '))}</div>` : ''}</div>`).join('')
@@ -1227,6 +1227,29 @@ function exLookup(name, cardio) {
   return c ? exLookup('', c[0]) : null;
 }
 const infoBtn = (ex) => { const x = exLookup(ex.name, ex.cardio); return x ? `<button class="iconbtn exi" data-a="exInfo" data-arg="${esc(x.key)}|e" aria-label="${t('How to do it', 'איך עושים')}">ⓘ</button>` : ''; };
+// which muscles a whole workout worked: main muscles count each set fully, helpers half
+function workoutMuscles(w) {
+  const sc = {};
+  for (const e of w.exercises) {
+    const x = exLookup(e.cardio ? '' : e.name, e.cardio); if (!x) continue;
+    const k = e.cardio ? Math.max(1, Math.round(num(e.minutes) / 10)) : Math.max(1, e.sets?.length || 0);
+    x.d[1].split(' ').filter(Boolean).forEach((m) => { sc[m] = (sc[m] || 0) + k; });
+    x.d[2].split(' ').filter(Boolean).forEach((m) => { sc[m] = (sc[m] || 0) + k / 2; });
+  }
+  return Object.entries(sc).filter(([m]) => MUSCLES[m]).sort((a, b) => b[1] - a[1]);
+}
+function workoutMuscleDialog(w, fresh) {
+  const list = workoutMuscles(w);
+  if (!list.length) { if (!fresh) toast(t('No known exercises in this workout to map 🤷', 'אין באימון תרגילים מוכרים להצגת שרירים 🤷')); return false; }
+  const top = list[0][1], P = list.filter(([, v]) => v >= top * 0.55).map(([m]) => m), S = list.filter(([, v]) => v < top * 0.55).map(([m]) => m);
+  const stats = [setCount(w) && `🔁 ${setCount(w)} ${t('sets', 'סטים')}`, volume(w) && `🏋️ ${grouped(volume(w))} ${t('kg', 'ק״ג')}`, burned(w) && `🔥 ${grouped(burned(w))} ${t('kcal', 'קק״ל')}`, w.minutes && `⏱️ ${w.minutes} ${t('min', 'דק׳')}`].filter(Boolean);
+  const rows = list.slice(0, 8).map(([m, v]) => `<div class="wmrow"><span class="small ellipsis">${esc(t(...MUSCLES[m]))}</span><span class="pb"><i style="width:${Math.round(v / top * 100)}%;${P.includes(m) ? '' : 'opacity:.5'}"></i></span></div>`).join('');
+  const body = `${stats.length ? `<div class="row wrap bold small" style="gap:6px 14px;margin:-4px 0 10px">${stats.map((x) => `<span>${x}</span>`).join('')}</div>` : ''}
+    <div class="exmus">${bodySVG(P, S)}<div class="exleg"><div class="muted tiny bold" style="margin-bottom:6px">${t('Worked the most', 'עבדו הכי הרבה')}</div>${rows}</div></div>
+    <div class="row muted tiny" style="gap:12px;margin-top:10px"><span><i class="wmdot"></i> ${t('Main', 'עיקרי')}</span><span><i class="wmdot s"></i> ${t('Also worked', 'עבד גם')}</span></div>`;
+  dialog(fresh ? t('Great workout! 💪', 'אימון מעולה! 💪') : `${wEmoji(w.name)} ${w.name}`, body, [{ label: fresh ? t('Done', 'סיום') : t('Close', 'סגירה'), cls: 'accent', fn: () => {} }]);
+  return true;
+}
 // the main muscles' names (both languages), so searching "biceps" finds curls
 const exMus = (en) => (EXI[en]?.[1] || '').split(' ').filter(Boolean).flatMap((m) => MUSCLES[m] || []);
 function exInfoDialog(arg) {
@@ -1358,7 +1381,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v54</div>
+    <div class="muted tiny center">Kalo web · v55</div>
   </div>`;
 }
 
@@ -1902,8 +1925,10 @@ Object.assign(ACT, {
     const mins = e.minutes ? Math.round(num(e.minutes)) : cardioMin({ exercises }) || null;
     const w = { id: e.id, date: e.date, name: e.name.trim(), exercises, minutes: mins, notes: e.notes || '' };
     D.workouts = D.workouts.filter((x) => x.id !== w.id).concat(w);
-    U.editor = null; U.tab = 'workouts'; save(); toast(t('Workout saved 💪', 'האימון נשמר 💪'));
+    const fresh = e.isNew; U.editor = null; U.tab = 'workouts'; save();
+    if (!(fresh && workoutMuscleDialog(w, true))) toast(t('Workout saved 💪', 'האימון נשמר 💪'));
   },
+  workoutMuscles(id) { const w = D.workouts.find((x) => x.id == id); if (w) workoutMuscleDialog(w); },
   deleteWorkout() {
     const id = U.editor.id;
     dialog(t('Delete this workout?', 'למחוק את האימון?'), '', [{ label: t('Cancel', 'ביטול'), fn: () => {} }, { label: t('Delete', 'מחיקה'), cls: 'danger', fn: () => { D.workouts = D.workouts.filter((x) => x.id !== id); U.editor = null; save(); } }]);

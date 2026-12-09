@@ -405,6 +405,11 @@ body { overflow-x: clip; }
 .exmap .mp { fill: var(--accent); }
 .exmap .ms { fill: color-mix(in srgb, var(--accent) 42%, transparent); }
 .exleg { flex: 1; min-width: 0; }
+.wmrow { display: grid; grid-template-columns: 1fr; gap: 2px; margin-bottom: 6px; }
+.wmrow .pb { display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+.wmrow .pb i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.wmdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); vertical-align: -1px; }
+.wmdot.s { background: color-mix(in srgb, var(--accent) 42%, transparent); }
 .mchip { display: inline-block; padding: 4px 10px; margin: 3px 0 0 3px; border-radius: 999px; font-size: 13px; font-weight: 700; }
 .mchip.p { background: var(--accent); color: var(--on); }
 .mchip.s { background: color-mix(in srgb, var(--accent) 22%, transparent); }
