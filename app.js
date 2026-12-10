@@ -864,7 +864,7 @@ function petCard() {
   return `<div class="card pet-card${U.petDemo ? ' demo' : ''}">
     <div class="row between"><div class="grow"><div class="over">KALO PET · ${stage}${U.petDemo ? ' · DEMO' : ''}</div><h2>${em} ${n} <span class="plv">${t('Lv', 'רמה')} ${s.level}</span></h2></div>
       <button class="iconbtn" data-a="petDesign" aria-label="${t('Customize', 'עיצוב')}">🎨</button></div>
-    <div id="pet-slot" class="pet-slot" data-noswipe role="img" aria-label="${esc(petMood(s, D.pet.name))}"><div class="pet-load"><div class="spinner"></div></div><div class="pet-hint">${t('↔ drag to turn · tap to pet', '↔ גררו לסיבוב · הקישו ללטף')}</div></div>
+    <div id="pet-slot" class="pet-slot" data-noturn role="img" aria-label="${esc(petMood(s, D.pet.name))}"><div class="pet-load"><div class="spinner"></div></div><div class="pet-hint">${t('Tap to pet · swipe to switch tabs', 'הקישו ללטף · החליקו להחלפת מסך')}</div></div>
     <div class="pet-msg">${petMood(s, n)}</div>
     <div class="pstats">${bar('❤️', t('Health', 'בריאות'), s.health, 'var(--danger)')}${bar('😊', t('Mood', 'מצב רוח'), s.mood * 100, 'var(--accent)')}
       ${bar('💪', t('Fitness', 'כושר'), s.muscle * 100, 'var(--lilac)')}${bar('⚖️', t('Shape', 'גזרה'), (1 - s.fat) * 100, 'var(--mint)')}</div>
@@ -876,7 +876,7 @@ function petCard() {
       <button class="pill" data-a="petBoard">🏆 ${t('Leaderboard', 'טבלת מובילים')}</button><button class="pill" data-a="petHow">❓ ${t('How it works', 'איך זה עובד')}</button></div></div>`;
 }
 let petMod = null, PM = null;
-const petLoad = () => (petMod ||= import('./pet/pet.js?v=18').then((m) => (PM = m)));
+const petLoad = () => (petMod ||= import('./pet/pet.js?v=19').then((m) => (PM = m)));
 function mountPet() {
   const ok = (e) => e && !e.closest('.leaving'), slot = [$('#pet-prev'), $('#pet-slot')].find(ok); if (!slot) return; // the shop's preview first
   petLoad().then((m) => m.mount(slot, petState())).catch((e) => { console.error(e); slot.innerHTML = `<div class="muted small center" style="padding:40px 10px">${t('Could not load the 3D pet', 'לא ניתן לטעון את החיה')}</div>`; });
@@ -1424,7 +1424,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v57</div>
+    <div class="muted tiny center">Kalo web · v58</div>
   </div>`;
 }
 

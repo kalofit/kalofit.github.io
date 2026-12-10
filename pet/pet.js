@@ -325,7 +325,11 @@ export async function mount(slot, state) {
     cv.addEventListener('pointerdown', (e) => { d = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false }; R.orbit.vel = 0; });
     cv.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
-      if (!d.moved) { if (Math.hypot(dx, dy) < 6) return; d.moved = true; R.orbit.drag = true; try { cv.setPointerCapture(e.pointerId); } catch {} }
+      if (!d.moved) { if (Math.hypot(dx, dy) < 6) return; d.moved = true;
+        // on the pet tab a sideways swipe switches tabs, so the pet doesn't turn there (it still turns in the shop)
+        if (cv.parentElement?.hasAttribute('data-noturn')) return;
+        R.orbit.drag = true; try { cv.setPointerCapture(e.pointerId); } catch {} }
+      if (cv.parentElement?.hasAttribute('data-noturn')) return;
       R.orbit.yaw -= dx * 0.011; R.orbit.vel = Math.max(-0.05, Math.min(0.05, -dx * 0.011 * 0.35)); if (e.pointerType === 'mouse') R.orbit.pitch += dy * 0.008;
       d.x = e.clientX; d.y = e.clientY; });
     const end = (tap) => () => { if (d && !d.moved && tap) poke(); d = null; R.orbit.drag = false; };
