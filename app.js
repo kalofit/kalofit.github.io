@@ -1424,7 +1424,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v56</div>
+    <div class="muted tiny center">Kalo web · v57</div>
   </div>`;
 }
 
@@ -1521,8 +1521,9 @@ const nameLang = () => (he ? ' Write the name, items and notes in Hebrew (number
 
 async function analyzeImage(dataUrl, label, hint = '') {
   const b64 = dataUrl.split(',')[1];
-  const prompt = (label ? LABEL_PROMPT : MEAL_PROMPT) + nameLang()
-    + (hint ? `\nThe user adds this about the photo (trust it over what you see): ${JSON.stringify(hint.slice(0, 300))}` : '');
+  const fix = hint ? `IMPORTANT — the user who ate this meal corrected you: ${JSON.stringify(hint.slice(0, 300))}
+Apply it exactly: leave out anything they say they didn't eat or that isn't there, use the amounts and ingredients they give, add what they say is missing. Their words beat what the photo seems to show.\n\n` : '';
+  const prompt = fix + (label ? LABEL_PROMPT : MEAL_PROMPT) + nameLang();
   let text;
   try {
     text = await kaloAI(b64, prompt);
