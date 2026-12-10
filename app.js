@@ -452,7 +452,9 @@ let noAnim = false; // a finger swipe already did the animation
 let SW = null, swiping = false;
 const TAB_SCREEN = () => ({ home: renderHome, workouts: renderWorkouts, progress: renderProgress, pet: renderPet, settings: renderSettings });
 const swipeOK = (e) => D.profile && !U.ob && !U.review && !U.editor && !U.common && !U.find && !U.sheet && !U.dialog && !U.busy && !U.viewer && !U.scanner && !swiping
-  && !e.target.closest('input, textarea, select, .daystrip, .pills, .themes, .nav, .scrim, [data-noswipe]');
+  && !e.target.closest('input, textarea, select, .daystrip, .pills, .themes, .nav, .scrim')
+  // the pet's 3D view turns with a drag; near the screen's sides it still switches tabs
+  && (!e.target.closest('[data-noswipe]') || Math.min(e.touches[0].clientX, innerWidth - e.touches[0].clientX) < 48);
 document.addEventListener('touchstart', (e) => {
   if (SW?.on) { swipeDone(); return; } // a second finger: settle the page, don't leave it half-way
   SW = null;
@@ -495,8 +497,8 @@ const swipeDone = () => {
   s.cur.style.transform = `translateX(${go ? sign * s.w : 0}px)`;
   if (s.nb) s.nb.style.transform = `translateX(${go ? 0 : -sign * s.w}px)`;
   setTimeout(() => {
-    if (go) { U.tab = s.target; noAnim = true; render(); noAnim = false; }
-    swiping = false; swipeClean();
+    swiping = false; // first: an error while drawing the new tab must never leave swiping stuck
+    try { if (go) { U.tab = s.target; noAnim = true; render(); } } finally { noAnim = false; swipeClean(); }
   }, ms + 10);
 };
 // no half-moved page or stray copy is ever left behind
@@ -717,9 +719,45 @@ function lootPick() {
   const w = pool.map((id) => 1 / Math.pow(priceOf(id), 0.75)), sum = w.reduce((a, b) => a + b, 0);
   let r = Math.random() * sum; for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; } return pool[pool.length - 1];
 }
+// the case-opening reel: a strip of random shop things slides past a marker and slows down onto what you won
+const REEL_W = 96, REEL_N = 46, REEL_WIN = 40, REEL_MS = 5600;
+const lootIcon = (id) => (!id ? '🪙' : id.startsWith('scene:') ? PET_SCENES.find((x) => x[0] === id.slice(6))?.[3] || '🌍' : PET_ICON[id] || '✨');
+function reelStrip(win) {
+  const all = [...PET_ITEMS.map((x) => x[0]), ...PET_SCENES.filter((x) => x[4] > 0).map((x) => 'scene:' + x[0])];
+  const w = all.map((id) => 1 / Math.pow(priceOf(id) || 50, 0.75)), sum = w.reduce((a, b) => a + b, 0);
+  const one = () => { let r = Math.random() * sum; for (let i = 0; i < all.length; i++) { r -= w[i]; if (r <= 0) return all[i]; } return all[0]; };
+  const strip = Array.from({ length: REEL_N }, one);
+  // a near miss: something legendary right next to the winner now and then
+  const legend = all.filter((id) => priceOf(id) >= 1000); if (legend.length && Math.random() < 0.5) strip[REEL_WIN + (Math.random() < 0.5 ? 1 : -1)] = legend[Math.floor(Math.random() * legend.length)];
+  strip[REEL_WIN] = win;
+  return strip;
+}
+function reelTicks() {
+  let last = -1, ctx = null;
+  const tick = () => {
+    if (U.loot?.stage !== 'spin') return;
+    const el = $('.reel-strip'); if (el) {
+      const x = -new DOMMatrix(getComputedStyle(el).transform).m41, i = Math.floor((x + 150) / REEL_W);
+      if (i !== last && last !== -1) { try { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'square'; o.frequency.value = 1800; g.gain.setValueAtTime(0.03, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.03);
+        o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.035); } catch {} }
+      last = i;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 function renderLoot() {
-  const L = U.loot, id = L.id, price = id ? priceOf(id) : 0, [rk, rn, rc] = id ? RARITY(price) : ['rare', '🪙', '#ffc83d'];
-  const icon = !id ? '🪙' : id.startsWith('scene:') ? PET_SCENES.find((x) => x[0] === id.slice(6))[3] : PET_ICON[id] || '✨';
+  const L = U.loot;
+  if (L.stage === 'spin') {
+    const el = Math.min(REEL_MS, performance.now() - L.t0), to = -(REEL_WIN * REEL_W + REEL_W / 2 - 150 + L.jit);
+    return `<div class="scrim mid loot spin" role="dialog" aria-modal="true" aria-label="${t('Daily box', 'קופסה יומית')}">
+      <div class="reel"><div class="reel-strip" style="--to:${to}px;animation-delay:-${Math.round(el)}ms !important">${L.strip.map((id) => { const [rk, , rc] = RARITY(priceOf(id));
+        return `<div class="reel-tile rar-${rk}" style="--rc:${rc}"><span>${lootIcon(id)}</span></div>`; }).join('')}</div><div class="reel-mark"></div></div>
+      <div class="loot-hint" style="position:static;margin-top:18px">${t('Spinning…', 'מסתובב…')}</div></div>`;
+  }
+  const id = L.id, price = id ? priceOf(id) : 0, [rk, rn, rc] = id ? RARITY(price) : ['rare', '🪙', '#ffc83d'];
+  const icon = lootIcon(id);
   const conf = L.stage === 'open' ? Array.from({ length: 28 }, (_, i) => `<i style="--x:${Math.round(Math.cos(i * 0.9) * (90 + (i * 37) % 120))}px;--y:${Math.round(Math.sin(i * 0.9) * (90 + (i * 53) % 120)) - 40}px;--r:${(i * 47) % 360}deg;--c:${['#ff5c8a', '#ffd23f', '#3d9bff', '#4cd964', '#b26bff', '#ff9f1c'][i % 6]};--d:${(i % 5) * 0.03}s"></i>`).join('') : '';
   return `<div class="scrim mid loot ${L.stage}" style="--rc:${rc}" role="dialog" aria-modal="true" aria-label="${t('Daily box', 'קופסה יומית')}">
     <div class="loot-stage">
@@ -1052,17 +1090,22 @@ function renderReview() {
   const per = r.per100g;
   const conf = r.confidence ? { low: t('Low confidence — double-check', 'ביטחון נמוך — כדאי לבדוק'), medium: t('Medium confidence', 'ביטחון בינוני'), high: t('High confidence', 'ביטחון גבוה') }[r.confidence] || r.confidence : '';
   const showSaveProduct = r.barcode && r.source !== 'barcode' && r.source !== 'custom';
+  const quick = r.source === 'manual' && !r.barcode, opt = (l) => (quick ? `${l} ${t('(optional)', '(לא חובה)')}` : l);
   return `<div class="full" style="position:static"><div class="inner">
     <div class="topbar"><button class="back" data-a="cancelReview">←</button><h2 class="grow">${r.productOnly ? t('New product', 'מוצר חדש') : r.source === 'manual' ? t('Add food', 'הוספת אוכל') : t('Check & save', 'בדיקה ושמירה')}</h2></div>
     ${r.preview ? `<img src="${r.preview}" style="width:100%;max-height:260px;object-fit:cover;border-radius:24px">` : ''}
     ${r.items?.length ? `<div class="card tight"><div class="over" style="margin-bottom:6px">${t('What the AI sees', 'מה ה-AI רואה')}</div>${r.items.map((i) => `<div class="small">• ${esc(i)}</div>`).join('')}
       ${conf ? `<div class="tiny accent bold" style="margin-top:8px">${esc(conf)}</div>` : ''}<div class="tiny muted" style="margin-top:4px">${t('AI estimate — check the numbers before saving', 'הערכה של AI — בדקו את המספרים לפני השמירה')}</div>${r.notes ? `<div class="tiny muted">${esc(r.notes)}</div>` : ''}</div>` : (r.notes ? `<div class="muted small">${esc(r.notes)}</div>` : '')}
+    ${r.source === 'ai' && AI_PHOTO ? `<div class="card tight"><div class="small bold" style="margin-bottom:6px">${t('Not quite right? Tell the AI', 'לא מדויק? ספרו ל-AI')}</div>
+      ${field('', 'review.hint', r.hint || '', { type: 'text', ph: t('e.g. 2 slices of bread, no tahini, big plate', 'למשל: 2 פרוסות לחם, בלי טחינה, צלחת גדולה') })}
+      <button class="btn ghost sm" data-a="aiRedo">🔄 ${t('Recalculate', 'חישוב מחדש')}</button></div>` : ''}
     ${r.barcode ? `<div class="muted tiny">${t('Barcode', 'ברקוד')} ${esc(r.barcode)}</div>` : ''}
-    ${field(t('Name', 'שם'), 'review.name', r.name, { type: 'text', ph: t('e.g. Shakshuka', 'למשל שקשוקה') })}
+    ${field(opt(t('Name', 'שם')), 'review.name', r.name, { type: 'text', ph: t('e.g. Shakshuka', 'למשל שקשוקה') })}
     ${per ? `<div class="over">${t('Values per 100 g', 'ערכים ל-100 גרם')}</div>` : ''}
     <div class="row">${field(t('Calories', 'קלוריות'), 'review.calories', r.calories ? fmt(r.calories, 0) : '', { unit: t('kcal', 'קק״ל'), live: 'review' })}</div>
-    <div class="row">${field(t('Protein', 'חלבון'), 'review.protein', r.protein ? fmt(r.protein) : '', { unit: 'g', live: 'review' })}${field(t('Carbs', 'פחמ׳'), 'review.carbs', r.carbs ? fmt(r.carbs) : '', { unit: 'g', live: 'review' })}${field(t('Fat', 'שומן'), 'review.fat', r.fat ? fmt(r.fat) : '', { unit: 'g', live: 'review' })}</div>
-    ${per ? '' : field(t('Weight of this amount', 'משקל הכמות הזו'), 'review.grams', r.grams ? fmt(num(r.grams), 0) : '', { unit: t('g', 'ג׳'), type: 'int', ph: t('e.g. 250', 'למשל 250') })}
+    <div class="row">${field(t('Protein', 'חלבון'), 'review.protein', r.protein ? fmt(r.protein) : '', { unit: 'g', live: 'review', ph: '0' })}${field(t('Carbs', 'פחמ׳'), 'review.carbs', r.carbs ? fmt(r.carbs) : '', { unit: 'g', live: 'review', ph: '0' })}${field(t('Fat', 'שומן'), 'review.fat', r.fat ? fmt(r.fat) : '', { unit: 'g', live: 'review', ph: '0' })}</div>
+    ${quick ? `<div class="muted tiny" style="margin:-4px 0 8px">${t('Only calories are required — protein, carbs and fat count as 0 if left empty.', 'רק קלוריות חובה — חלבון, פחמימות ושומן ייחשבו 0 אם תשאירו ריק.')}</div>` : ''}
+    ${per ? '' : field(opt(t('Weight of this amount', 'משקל הכמות הזו')), 'review.grams', r.grams ? fmt(num(r.grams), 0) : '', { unit: t('g', 'ג׳'), type: 'int', ph: t('e.g. 250', 'למשל 250') })}
     ${per ? `${field(r.productOnly ? t('Usual serving', 'מנה רגילה') : t('How much did you eat?', 'כמה אכלתם?'), 'review.grams', fmt(r.grams || 100, 0), { unit: t('g', 'ג׳'), live: 'review' })}
       ${r.productOnly ? '' : `<div class="card tight"><div class="row between"><span class="muted">${t('Total', 'סה״כ')}</span><span id="rv-total" class="accent xbold" style="font-size:20px"></span></div></div>`}` : ''}
     ${showSaveProduct && !r.productOnly ? `<label class="check"><input type="checkbox" data-bind="review.saveProduct" ${r.saveProduct ? 'checked' : ''}> ${t('Save to My products — recognize this barcode next time', 'שמירה במוצרים שלי — הברקוד יזוהה בפעם הבאה')}</label>` : ''}
@@ -1381,7 +1424,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v55</div>
+    <div class="muted tiny center">Kalo web · v56</div>
   </div>`;
 }
 
@@ -1461,7 +1504,12 @@ You receive one photo. Reply with ONLY a JSON object, no markdown, no extra text
 Food names in English (you may add the Hebrew name in parentheses for Israeli products/dishes).
 Be realistic about portion sizes using plates, cutlery, hands and packaging for scale.
 Israeli foods (hummus, shakshuka, schnitzel, pita, sabich, burekas, Bamba, Bissli, cottage, labane, etc.) are common.`;
-const MEAL_PROMPT = `Estimate the nutrition of everything edible in this photo.
+const MEAL_PROMPT = `Estimate the nutrition of everything edible in this photo, carefully:
+1. List every separate component (e.g. rice, chicken breast, salad, tahini, bread slice, drink) — don't merge different foods.
+2. Estimate each one's weight in grams from visual scale: a dinner plate is ~26 cm, a fork ~19 cm, a pita ~16 cm, a can 330 ml. Count pieces (eggs, slices, schnitzels) one by one.
+3. Include what's easy to miss: cooking oil, butter, dressings, sauces, tahini, sugar in drinks. Fried and restaurant food carries more fat than home-style.
+4. Use standard nutrition values for each component (USDA / Israeli food tables) and add them up. Calories must roughly equal 4×protein + 4×carbs + 9×fat.
+5. Don't underestimate: when unsure between two sizes, pick the typical real-life portion.
 Return JSON exactly in this shape:
 {"name": "short meal name", "items": ["item - est. grams - kcal", ...], "total_g": number, "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "confidence": "low|medium|high", "notes": "one short sentence"}
 Values are for the whole portion shown. If there is no food in the photo, return {"error": "no food"}.`;
@@ -1471,9 +1519,10 @@ Read the values PER 100 g (or per 100 ml). Return JSON exactly in this shape:
 If no label is readable, estimate from the visible product and set confidence to "low".`;
 const nameLang = () => (he ? ' Write the name, items and notes in Hebrew (numbers stay as digits).' : '');
 
-async function analyzeImage(dataUrl, label) {
+async function analyzeImage(dataUrl, label, hint = '') {
   const b64 = dataUrl.split(',')[1];
-  const prompt = (label ? LABEL_PROMPT : MEAL_PROMPT) + nameLang();
+  const prompt = (label ? LABEL_PROMPT : MEAL_PROMPT) + nameLang()
+    + (hint ? `\nThe user adds this about the photo (trust it over what you see): ${JSON.stringify(hint.slice(0, 300))}` : '');
   let text;
   try {
     text = await kaloAI(b64, prompt);
@@ -1501,13 +1550,14 @@ async function kaloAIModel() {
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; // local testing only
   ac.initializeAppCheck(fb.app, { provider: new ac.ReCaptchaEnterpriseProvider(RECAPTCHA_KEY), isTokenAutoRefreshEnabled: true });
   const a = ai.getAI(fb.app, { backend: new ai.GoogleAIBackend() });
-  kaloModel = (m) => ai.getGenerativeModel(a, { model: m });
+  // JSON out, and low temperature: the same photo should give (almost) the same numbers
+  kaloModel = (m) => ai.getGenerativeModel(a, { model: m, generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
   return kaloModel;
 }
 async function kaloAI(b64, prompt, sys = SYSTEM) {
   const model = await kaloAIModel();
   let last = null;
-  for (const m of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) { // Flash-Lite is fast on the free tier; Flash has its own daily allowance
+  for (const m of ['gemini-3.8-flash', 'gemini-3.5-flash-lite']) { // photos: Flash is much better at portions; Flash-Lite (its own daily allowance) if Flash is used up
     try {
       const r = await Promise.race([model(m).generateContent([{ inlineData: { mimeType: 'image/jpeg', data: b64 } }, sys + '\n\n' + prompt]), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 60000))]);
       return r.response.text();
@@ -1515,6 +1565,7 @@ async function kaloAI(b64, prompt, sys = SYSTEM) {
   }
   const msg = String(last?.message || '');
   if (!navigator.onLine) throw new TypeError('offline');
+  if (/app ?check|appCheck/i.test(msg)) throw new Error(t("Kalo AI couldn't verify this phone right now. Close Kalo completely, open it again and retry.", 'Kalo AI לא הצליח לאמת את הטלפון כרגע. סגרו את Kalo לגמרי, פתחו שוב ונסו שוב.'));
   if (/429|quota|exhausted/i.test(msg)) throw new Error(t("Kalo AI reached today's free limit. Try again later, or add the food by search or barcode.", 'Kalo AI הגיע למכסה החינמית של היום. נסו שוב מאוחר יותר, או הוסיפו את האוכל בחיפוש או בברקוד.'));
   throw new Error(t('AI error: ', 'שגיאת AI: ') + msg);
 }
@@ -1546,6 +1597,17 @@ Answer with JSON only: {"ok": true or false, "reason_en": "one short sentence fo
   } catch (e) { console.error(e); }
   return { ok: null };
 }
+let AI_PHOTO = null; // the last meal photo, kept in memory so "fix it" can ask again with the user's words
+async function aiRedo() {
+  const r = U.review, hint = String(r?.hint || '').trim();
+  if (!AI_PHOTO || !hint) { toast(t('Write what to fix first ✏️', 'כתבו קודם מה לתקן ✏️')); return; }
+  try {
+    busy(t('Recalculating… 🍽️', 'מחשב מחדש… 🍽️'), AI_PHOTO);
+    const draft = await analyzeImage(AI_PHOTO, false, hint);
+    U.review = { ...r, ...draft, hint: '', preview: r.preview, keepImage: r.keepImage };
+    U.busy = null; render(); toast(t('Updated ✨', 'עודכן ✨'));
+  } catch (e) { U.busy = null; alertBox(e.message || t('Something went wrong', 'משהו השתבש')); }
+}
 function startAiScan(camera, label, barcode = null, productOnly = false) {
   pickImage(camera, async (file) => {
     try {
@@ -1555,6 +1617,7 @@ function startAiScan(camera, label, barcode = null, productOnly = false) {
       const draft = await analyzeImage(big, label);
       const preview = await compress(big, 480, 0.8);
       U.review = { ...draft, preview: label ? null : preview, keepImage: !label, barcode, productOnly, saveProduct: !!barcode };
+      AI_PHOTO = label ? null : big;
       U.busy = null; render(); LIVE.review();
     } catch (e) { U.busy = null; alertBox(e.message || t('Something went wrong', 'משהו השתבש')); }
   });
@@ -1850,8 +1913,16 @@ Object.assign(ACT, {
   closeScanner() { closeScanner(); return 'skip'; },
   typedBarcode() { const c = $('#scan-code').value; if (!c.trim()) return 'skip'; const po = U.scanner.productOnly; closeScanner(); handleBarcode(c, po); return 'skip'; },
   cancelReview() { U.review = null; },
+  aiRedo() { aiRedo(); return 'skip'; },
   async saveReview() {
     const r = U.review;
+    // quick add: only the calories matter; no name → "Quick add", no weight → one portion, empty macros → 0
+    if (r.source === 'manual' && !r.barcode) {
+      if (!(num(r.calories) > 0)) { toast(t('Add the calories 🔥', 'הוסיפו קלוריות 🔥')); return 'skip'; }
+      if (!String(r.name || '').trim()) r.name = t('Quick add', 'הוספה מהירה');
+      // no weight: one serving. Its hidden weight only has to keep the per-100 g numbers possible
+      if (!(num(r.grams) > 0)) { r.grams = Math.ceil(Math.max(100, num(r.calories) / 8, num(r.protein), num(r.carbs), num(r.fat))); r.noGrams = true; }
+    }
     if (!String(r.name || '').trim()) { toast(t('Add a name first ✏️', 'הוסיפו שם קודם ✏️')); return 'skip'; }
     if (!r.productOnly && !(num(r.grams) > 0)) { toast(t('Add the weight in grams ⚖️', 'הוסיפו משקל בגרמים ⚖️')); return 'skip'; }
     { const gg = num(r.grams, 100), m = r.per100g ? 1 : 100 / gg, bad = badFood({ kcal: num(r.calories) * m, protein: num(r.protein) * m, carbs: num(r.carbs) * m, fat: num(r.fat) * m }, r.productOnly ? 100 : gg);
@@ -1874,7 +1945,7 @@ Object.assign(ACT, {
     if (r.keepImage && r.preview) { imageId = 'm' + uid(); await putImg(imageId, r.preview); }
     const grams = num(r.grams, 100), m = r.per100g ? 1 : 100 / grams; // whole-amount values → per 100 g
     const base = { emoji: r.barcode ? '🏷️' : '🍽️', name: r.name.trim(), kcal: num(r.calories) * m, protein: num(r.protein) * m, carbs: num(r.carbs) * m, fat: num(r.fat) * m,
-      unitG: r.per100g && r.barcode ? grams : 0, unit: t('serving', 'מנה') };
+      unitG: r.noGrams ? grams : r.per100g && r.barcode ? grams : 0, unit: t('serving', 'מנה'), ...(r.noGrams ? { noG: true } : {}) };
     D.foods.push(logEntry(base, grams, { imageId, source: r.source }));
     U.review = null; U.find = null; U.tab = 'home'; save(); toast(t('Logged! 🎉', 'תועד! 🎉'));
   },
@@ -2026,7 +2097,13 @@ Object.assign(ACT, {
     D.pet.lootDay = today();
     if (id) D.pet.unlocked = [...(D.pet.unlocked || []), id]; else D.pet.spent = (D.pet.spent || 0) - 100;
     save(); U.loot = { id, stage: 'shake' };
-    setTimeout(() => { if (U.loot) { U.loot.stage = 'open'; render(); } }, 1700);
+    const reduced = REDUCED.matches;
+    setTimeout(() => {
+      if (!U.loot) return;
+      if (!id) { U.loot.stage = 'open'; render(); return; } // the reel plays even with reduced motion: it's what opening the box is
+      Object.assign(U.loot, { stage: 'spin', strip: reelStrip(id), jit: Math.round((Math.random() - 0.5) * REEL_W * 0.7), t0: performance.now() }); render(); reelTicks();
+      setTimeout(() => { if (U.loot?.stage === 'spin') { U.loot.stage = 'open'; render(); navigator.vibrate?.(40); } }, REEL_MS + 450);
+    }, reduced ? 600 : 1100);
   },
   lootClose() { U.loot = null; },
   lootWear() {
@@ -2164,7 +2241,7 @@ LIVE.common = () => { $('#common-list').innerHTML = commonList(); };
 let AMT = null; // {food, byUnit}
 // A food for the amount dialog: values per 100 g, plus an optional unit (egg, slice, serving) and its weight
 // { emoji, name, kcal, protein, carbs, fat, unitG, unit }
-const entryName = (f, g) => `${f.name} (${Math.round(g)}${t('g', 'ג׳')})`;
+const entryName = (f, g) => (f.noG ? f.name : `${f.name} (${Math.round(g)}${t('g', 'ג׳')})`);
 // ---- limits: no food has more than ~900 kcal or 100 g of nutrients per 100 g, and one entry is at most 5 kg ----
 const MAX_G = 5000, MAX_ENTRY = { kcal: 10000, protein: 500, carbs: 1000, fat: 500 }; // one entry can't be more than this
 function badFood(p100, grams = 100) {
@@ -2198,7 +2275,7 @@ function baseOf(e) {
   return { emoji: e.base?.emoji || (e.source === 'barcode' || e.source === 'custom' ? '🏷️' : '🍽️'), name: (e.base?.name || e.name).replace(GRAMS_RE, ''),
     kcal: e.calories * m, protein: e.protein * m, carbs: e.carbs * m, fat: e.fat * m, unitG: 0, unit: '' };
 }
-const amountText = (e) => `${Math.round(gramsOf(e))} ${t('g', 'ג׳')}`;
+const amountText = (e) => (e.base?.noG && e.base.unitG > 0 ? `${fmt(e.grams / e.base.unitG, 1)} ${e.base.unit || t('serving', 'מנה')}` : `${Math.round(gramsOf(e))} ${t('g', 'ג׳')}`);
 function amountDialog(food, { grams = null, title, saveLabel, onSave, onDelete, onEdit }) {
   const unit = food.unit;
   const half = (g) => Math.abs((g / food.unitG) * 2 - Math.round((g / food.unitG) * 2)) < 0.01;

@@ -455,7 +455,7 @@ body { overflow-x: clip; }
 .loot-ribbon { position: absolute; top: 18px; bottom: 0; left: 50%; width: 22px; margin-left: -11px; background: #ffd23f; z-index: 3; border-radius: 4px; }
 .loot-ribbon::before, .loot-ribbon::after { content: ''; position: absolute; top: -26px; width: 34px; height: 28px; border: 7px solid #ffd23f; border-radius: 50% 50% 0 50%; }
 .loot-ribbon::before { right: 8px; transform: rotate(-20deg); } .loot-ribbon::after { left: 8px; transform: scaleX(-1) rotate(-20deg); }
-.loot.shake .loot-box { animation: lootshake 1.7s cubic-bezier(.36,.07,.19,.97) both; }
+.loot.shake .loot-box { animation: lootshake 1.1s cubic-bezier(.36,.07,.19,.97) both; }
 @keyframes lootshake { 0% { transform: scale(.4) translateY(80px); opacity: 0 } 15% { transform: scale(1.05); opacity: 1 } 22% { transform: scale(1) }
   30%, 50%, 70% { transform: rotate(-7deg) scale(1.02) } 40%, 60%, 80% { transform: rotate(7deg) scale(1.04) } 88% { transform: scale(.92, 1.08) } 100% { transform: scale(1.12, .9) } }
 .loot.open .loot-lid { animation: lootlid .7s cubic-bezier(.2,.9,.3,1.2) forwards; }
@@ -481,4 +481,19 @@ body { overflow-x: clip; }
 .loot-card h2 { margin: 2px 0 4px; }
 .loot-hint { position: absolute; bottom: 70px; color: #fff; opacity: .75; font-weight: 800; animation: lootfade 1s 1.2s reverse both; }
 .loot-card .btn { flex: 1; }
-@media (prefers-reduced-motion: reduce) { .loot *, .lootbtn, .lootbtn * { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
+.loot.spin { background: radial-gradient(circle at 50% 45%, #1d1d2e 0%, rgba(5,5,10,.94) 70%); flex-direction: column; }
+.reel { position: relative; width: 300px; height: 118px; overflow: hidden; direction: ltr; border-radius: 16px; background: #10111a;
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.08), 0 14px 40px rgba(0,0,0,.5); animation: reelin .35s cubic-bezier(.2,.9,.3,1.2) both;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+.reel-strip { position: absolute; top: 9px; left: 0; display: flex; gap: 0; will-change: transform; animation: reelspin 5.6s cubic-bezier(.1,.72,.12,1) both; }
+.reel-tile { flex: 0 0 90px; height: 100px; margin: 0 3px; border-radius: 12px; display: grid; place-items: center; font-size: 46px; position: relative;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 18%, #1a1b26), #161722); box-shadow: inset 0 -5px 0 var(--rc); }
+.reel-tile.rar-legendary { box-shadow: inset 0 -5px 0 var(--rc), inset 0 0 22px color-mix(in srgb, var(--rc) 45%, transparent); }
+.reel-mark { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; background: #ffd23f; box-shadow: 0 0 12px #ffd23f; z-index: 2; }
+.reel-mark::before, .reel-mark::after { content: ''; position: absolute; left: -7px; border: 8px solid transparent; }
+.reel-mark::before { top: 0; border-top-color: #ffd23f; } .reel-mark::after { bottom: 0; border-bottom-color: #ffd23f; }
+@keyframes reelspin { from { transform: translateX(0); } to { transform: translateX(var(--to)); } }
+@keyframes reelin { from { transform: scale(.6); opacity: 0; } }
+.loot.spin .loot-hint { animation: none; opacity: .8; font-size: 16px; }
+@media (prefers-reduced-motion: reduce) { .loot .reel-strip { animation-duration: 5.6s !important; }
+  .loot *:not(.reel-strip), .lootbtn, .lootbtn * { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
