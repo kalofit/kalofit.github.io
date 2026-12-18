@@ -866,8 +866,8 @@ function petCard() {
       <button class="iconbtn" data-a="petDesign" aria-label="${t('Customize', 'עיצוב')}">🎨</button></div>
     <div id="pet-slot" class="pet-slot" data-noturn role="img" aria-label="${esc(petMood(s, D.pet.name))}"><div class="pet-load"><div class="spinner"></div></div><div class="pet-hint">${t('Tap to pet · swipe to switch tabs', 'הקישו ללטף · החליקו להחלפת מסך')}</div></div>
     <div class="pet-msg">${petMood(s, n)}</div>
-    <div class="pstats">${bar('❤️', t('Health', 'בריאות'), s.health, 'var(--danger)')}${bar('😊', t('Mood', 'מצב רוח'), s.mood * 100, 'var(--accent)')}
-      ${bar('💪', t('Fitness', 'כושר'), s.muscle * 100, 'var(--lilac)')}${bar('⚖️', t('Shape', 'גזרה'), (1 - s.fat) * 100, 'var(--mint)')}</div>
+    <div class="pstats">${bar('❤️', t('Health', 'בריאות'), s.health, s.health < 40 ? 'var(--danger)' : 'var(--accent)')}${bar('😊', t('Mood', 'מצב רוח'), s.mood * 100, 'var(--accent)')}
+      ${bar('💪', t('Fitness', 'כושר'), s.muscle * 100, 'var(--accent)')}${bar('⚖️', t('Shape', 'גזרה'), (1 - s.fat) * 100, 'var(--accent)')}</div>
     <div class="pxp"><span class="pb"><i style="width:${Math.round((U.petDemo ? 0.6 : s.prog) * 100)}%"></i></span><span class="tiny muted">${U.petDemo ? t('Demo mode — not your real data', 'מצב דמו — לא הנתונים האמיתיים שלך') : t(`${s.next} XP to level ${s.level + 1}`, `עוד ${s.next} נק׳ לרמה ${s.level + 1}`)}</span></div>
     ${U.petDemo ? '' : `<button class="pnext" data-a="petCoins"><span>🪙 <b>${coinTxt(coins)}</b> ${t('coins', 'מטבעות')} · ${t('today', 'היום')} <b class="pgain">+${coins.todaySum}</b></span>${nextUp ? `<span class="muted">${t('Next', 'הבא')}: ${esc(ownName(nextUp))} · 🪙 ${priceOf(nextUp)}</span><span class="pb"><i style="width:${Math.round(Math.min(1, coins.bal / priceOf(nextUp)) * 100)}%"></i></span>` : `<span class="muted">${t('You own everything! 👑', 'יש לך הכול! 👑')}</span>`}</button>`}
     ${U.petDemo ? '' : lootReady() ? `<button class="lootbtn" data-a="lootOpen"><span class="lb-ic">🎁</span><span><b>${t('Your daily box is here!', 'הקופסה היומית שלך הגיעה!')}</b><br><span class="small">${t('Tap to open — a random item from the shop', 'הקישו לפתוח — פריט אקראי מהחנות')}</span></span></button>`
@@ -1022,35 +1022,32 @@ function renderHome() {
   const strip = days.map((d) => `<button class="day ${d === day ? 'on' : ''}" data-a="day" data-arg="${d}" aria-pressed="${d === day}" aria-label="${esc(dfmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${has.has(d) ? ' · ' + t('logged', 'יש תיעוד') : ''}"><div class="dw" aria-hidden="true">${dayShort(d)}</div><div class="dn">${+d.slice(8)}</div>
     <div class="dot" style="background:${has.has(d) ? (d === day ? 'var(--on)' : 'var(--accent)') : 'transparent'}"></div></button>`).join('');
 
-  const mood = kcal === 0 ? t("Let's fuel up! Log your first bite 🍳", 'בואו נתחיל! תעדו את הביס הראשון 🍳')
-    : ratio < 0.5 ? t('Great start — keep it going! 🌱', 'התחלה מעולה — ממשיכים! 🌱')
-      : ratio <= 1 ? t("Looking good, you're on track! 💪", 'נראה מצוין, את/ה במסלול! 💪')
-        : t("A little over — no stress, tomorrow's a new day 💛", 'קצת מעל — בלי לחץ, מחר יום חדש 💛');
-  const face = kcal === 0 ? '🍽️' : ratio < 0.5 ? '🌱' : ratio <= 1 ? '😋' : '😅';
-  const macro = (lbl, emo, v, g, c) => `<div class="macro"><div class="lbl" style="color:${c}">${emo} ${lbl}</div>
-    <div class="val">${Math.round(v)}<small> / ${g}${t('g', 'ג׳')}</small></div><div class="bar" role="progressbar" aria-label="${lbl}" aria-valuemin="0" aria-valuemax="${g}" aria-valuenow="${Math.round(v)}"><i data-bar="${emo}" style="width:${clamp((v / g) * 100, 0, 100)}%;background:${c}"></i></div></div>`;
-
+  const prot = sum('protein'), protLeft = Math.round(p.proteinG - prot), over = left < 0;
+  const mline = (lbl, v, g) => `<span>${lbl} <b>${Math.round(v)}</b>/${g}${t('g', 'ג׳')}</span>`;
   return `<div class="screen">
-    <div class="row between"><div class="grow"><div class="brand">KALO</div><h2 style="font-size:22px;font-weight:800">${esc(greeting(p.name))}</h2></div>
+    <div class="row between"><div class="grow"><div class="brand">KALO</div><h3 class="ellipsis">${esc(greeting(p.name))}</h3></div>
       <div class="row" style="gap:6px"><div class="streak ${s > 0 ? 'hot' : ''}">🔥 ${s}</div>
       ${petOn() ? `<button class="iconbtn topset" data-a="tab" data-arg="settings" aria-label="${t('Settings', 'הגדרות')}">${ICON.settings}</button>` : ''}</div></div>
     ${isIOS && !standalone ? `<div class="banner">📲 ${t('Install Kalo: tap <b>Share</b> ⬆️ then <b>Add to Home Screen</b>.', 'התקינו את Kalo: לחצו על <b>שיתוף</b> ⬆️ ואז <b>הוספה למסך הבית</b>.')}</div>` : ''}
     <div class="daystrip">${strip}</div>
-    <div class="sun"><div class="row"><div class="grow">
-        <div class="over">${left >= 0 ? t('Calories left', 'קלוריות שנותרו') : t('Over goal', 'מעל היעד')}</div>
+    <div class="card sum${over ? ' is-over' : ''}"><div class="row"><div class="grow">
+        <div class="over">${over ? t('Over goal', 'מעל היעד') : t('Calories left', 'קלוריות שנותרו')}</div>
         <div class="big" data-num="left" data-v="${Math.round(Math.abs(left))}">${grouped(Math.abs(left))}</div>
-        <div class="soft small bold" style="margin-top:4px">${t(`${grouped(kcal)} eaten · ${grouped(p.calorieGoal)} goal`, `${grouped(kcal)} נאכלו · יעד ${grouped(p.calorieGoal)}`)}</div></div>
-        ${ring(ratio, 108, 'var(--on)', 'color-mix(in srgb, var(--on) 12%, transparent)', 12, `<span style="font-size:34px" aria-hidden="true">${face}</span>`, 'home', t(`${Math.round(ratio * 100)}% of today's calories`, `${Math.round(ratio * 100)}% מהקלוריות של היום`))}</div>
-      <div class="mood" style="margin-top:12px">${mood}</div></div>
-    <div class="macros">${macro(t('Protein', 'חלבון'), '🥩', sum('protein'), p.proteinG, 'var(--coral)')}${macro(t('Carbs', 'פחמימות'), '🍞', sum('carbs'), p.carbsG, 'var(--sky)')}${macro(t('Fat', 'שומן'), '🥑', sum('fat'), p.fatG, 'var(--mint)')}</div>
-    ${renderWeekly()}
-    ${workouts.length ? `<div class="card tight tap" data-a="tab" data-arg="workouts"><div class="row"><div class="emoji" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">🏋️</div>
+        <div class="muted small" style="margin-top:4px">${t(`${grouped(kcal)} eaten · ${grouped(p.calorieGoal)} goal`, `${grouped(kcal)} נאכלו · יעד ${grouped(p.calorieGoal)}`)}</div></div>
+        ${ring(ratio, 72, over ? 'var(--danger)' : 'var(--accent)', 'var(--line)', 7, `<span class="rpct">${Math.round(ratio * 100)}%</span>`, 'home', t(`${Math.round(ratio * 100)}% of today's calories`, `${Math.round(ratio * 100)}% מהקלוריות של היום`))}</div>
+      <div class="sum-p"><div class="row between small"><span class="bold">${t('Protein', 'חלבון')}</span>
+        <span>${protLeft > 0 ? t(`<b>${protLeft}g</b> to go`, `נותרו <b>${protLeft} ג׳</b>`) : t('Goal reached ✓', 'הגעת ליעד ✓')} <span class="muted">· ${Math.round(prot)}/${p.proteinG}${t('g', 'ג׳')}</span></span></div>
+        <div class="bar" role="progressbar" aria-label="${t('Protein', 'חלבון')}" aria-valuemin="0" aria-valuemax="${p.proteinG}" aria-valuenow="${Math.round(prot)}"><i data-bar="prot" style="width:${clamp((prot / p.proteinG) * 100, 0, 100)}%"></i></div></div>
+      <div class="sum-cf muted small">${mline(t('Carbs', 'פחמימות'), sum('carbs'), p.carbsG)}${mline(t('Fat', 'שומן'), sum('fat'), p.fatG)}</div></div>
+    <div class="quick"><button class="btn ghost sm" data-a="scanFood">🏷️ ${t('Scan barcode', 'סריקת ברקוד')}</button><button class="btn ghost sm" data-a="manualFood">⚡ ${t('Quick add', 'הוספה מהירה')}</button></div>
+    ${workouts.length ? `<div class="list"><div class="card tight tap" data-a="tab" data-arg="workouts"><div class="row"><div class="emoji">🏋️</div>
       <div class="grow"><div class="bold ellipsis">${esc(workouts.map((w) => w.name).join(' · '))}</div>
       <div class="muted small">${workouts.some((w) => burned(w)) ? t(`${grouped(workouts.reduce((a, w) => a + cardioMin(w), 0))} min · 🔥 ${grouped(workouts.reduce((a, w) => a + burned(w), 0))} kcal burned — nice work! 🙌`, `${grouped(workouts.reduce((a, w) => a + cardioMin(w), 0))} דק׳ · 🔥 ${grouped(workouts.reduce((a, w) => a + burned(w), 0))} קק״ל נשרפו — כל הכבוד! 🙌`)
-        : t(`${workouts.reduce((a, w) => a + w.exercises.length, 0)} exercises · ${workouts.reduce((a, w) => a + setCount(w), 0)} sets — nice work! 🙌`, `${workouts.reduce((a, w) => a + w.exercises.length, 0)} תרגילים · ${workouts.reduce((a, w) => a + setCount(w), 0)} סטים — כל הכבוד! 🙌`)}</div></div></div></div>` : ''}
-    <h2 style="margin-top:4px">${day === today() ? t("Today's food", 'האוכל של היום') : esc(dfmt(day, { weekday: 'long', day: 'numeric', month: 'short' }))}</h2>
-    ${list.length ? list.map(foodRow).join('') : `<div class="card"><div class="row"><div class="emoji lg" style="background:color-mix(in srgb, var(--mint) 15%, transparent)">🥗</div>
+        : t(`${workouts.reduce((a, w) => a + w.exercises.length, 0)} exercises · ${workouts.reduce((a, w) => a + setCount(w), 0)} sets — nice work! 🙌`, `${workouts.reduce((a, w) => a + w.exercises.length, 0)} תרגילים · ${workouts.reduce((a, w) => a + setCount(w), 0)} סטים — כל הכבוד! 🙌`)}</div></div></div></div></div>` : ''}
+    <h3 style="margin-top:4px">${day === today() ? t("Today's food", 'האוכל של היום') : esc(dfmt(day, { weekday: 'long', day: 'numeric', month: 'short' }))}</h3>
+    ${list.length ? `<div class="list">${list.map(foodRow).join('')}</div>` : `<div class="card"><div class="row"><div class="emoji lg">🥗</div>
       <div><div class="bold">${t('Nothing logged yet', 'עוד לא תועד כלום')}</div><div class="muted small">${t('Tap the + to snap a meal or scan a barcode.', 'לחצו על ה-+ כדי לצלם ארוחה או לסרוק ברקוד.')}</div></div></div></div>`}
+    ${renderWeekly()}
   </div>`;
 }
 function foodRow(f) {
@@ -1058,9 +1055,8 @@ function foodRow(f) {
   return `<div class="card tight tap" data-a="editFood" data-arg="${f.id}"><div class="food">
     <div class="thumb">${f.imageId ? `<img data-img="${f.imageId}" alt="">` : (f.source === 'barcode' || f.source === 'custom' ? '🏷️' : '🍽️')}</div>
     <div class="grow"><div class="row" style="gap:8px"><div class="bold ellipsis grow">${esc(f.name)}</div><span class="muted tiny">${time}</span></div>
-      <div class="accent xbold">${f.calories} ${t('kcal', 'קק״ל')}</div>
-      <div class="dots"><span><i style="background:var(--coral)"></i>${Math.round(f.protein)}g</span><span><i style="background:var(--sky)"></i>${Math.round(f.carbs)}g</span><span><i style="background:var(--mint)"></i>${Math.round(f.fat)}g</span></div></div>
-    <button class="iconbtn" data-a="delFood" data-arg="${f.id}" aria-label="${t('Delete', 'מחיקה')}">🗑️</button></div></div>`;
+      <div class="fmeta"><b>${f.calories}</b> ${t('kcal', 'קק״ל')}<span class="muted"> · ${t('P', 'ח׳')} ${Math.round(f.protein)} · ${t('C', 'פ׳')} ${Math.round(f.carbs)} · ${t('F', 'ש׳')} ${Math.round(f.fat)}</span></div></div>
+    <button class="iconbtn del" data-a="delFood" data-arg="${f.id}" aria-label="${t('Delete', 'מחיקה')}">🗑️</button></div></div>`;
 }
 
 function renderWeekly() {
@@ -1102,11 +1098,11 @@ function renderReview() {
     ${r.barcode ? `<div class="muted tiny">${t('Barcode', 'ברקוד')} ${esc(r.barcode)}</div>` : ''}
     ${field(opt(t('Name', 'שם')), 'review.name', r.name, { type: 'text', ph: t('e.g. Shakshuka', 'למשל שקשוקה') })}
     ${per ? `<div class="over">${t('Values per 100 g', 'ערכים ל-100 גרם')}</div>` : ''}
-    <div class="row">${field(t('Calories', 'קלוריות'), 'review.calories', r.calories ? fmt(r.calories, 0) : '', { unit: t('kcal', 'קק״ל'), live: 'review' })}</div>
-    <div class="row">${field(t('Protein', 'חלבון'), 'review.protein', r.protein ? fmt(r.protein) : '', { unit: 'g', live: 'review', ph: '0' })}${field(t('Carbs', 'פחמ׳'), 'review.carbs', r.carbs ? fmt(r.carbs) : '', { unit: 'g', live: 'review', ph: '0' })}${field(t('Fat', 'שומן'), 'review.fat', r.fat ? fmt(r.fat) : '', { unit: 'g', live: 'review', ph: '0' })}</div>
+    <div class="row">${field(t('Calories', 'קלוריות'), 'review.calories', r.calories ? fmt(num(r.calories), 0) : '', { unit: t('kcal', 'קק״ל'), live: 'review' })}</div>
+    <div class="row">${field(t('Protein', 'חלבון'), 'review.protein', r.protein ? fmt(num(r.protein)) : '', { unit: 'g', live: 'review', ph: '0' })}${field(t('Carbs', 'פחמ׳'), 'review.carbs', r.carbs ? fmt(num(r.carbs)) : '', { unit: 'g', live: 'review', ph: '0' })}${field(t('Fat', 'שומן'), 'review.fat', r.fat ? fmt(num(r.fat)) : '', { unit: 'g', live: 'review', ph: '0' })}</div>
     ${quick ? `<div class="muted tiny" style="margin:-4px 0 8px">${t('Only calories are required — protein, carbs and fat count as 0 if left empty.', 'רק קלוריות חובה — חלבון, פחמימות ושומן ייחשבו 0 אם תשאירו ריק.')}</div>` : ''}
     ${per ? '' : field(opt(t('Weight of this amount', 'משקל הכמות הזו')), 'review.grams', r.grams ? fmt(num(r.grams), 0) : '', { unit: t('g', 'ג׳'), type: 'int', ph: t('e.g. 250', 'למשל 250') })}
-    ${per ? `${field(r.productOnly ? t('Usual serving', 'מנה רגילה') : t('How much did you eat?', 'כמה אכלתם?'), 'review.grams', fmt(r.grams || 100, 0), { unit: t('g', 'ג׳'), live: 'review' })}
+    ${per ? `${field(r.productOnly ? t('Usual serving', 'מנה רגילה') : t('How much did you eat?', 'כמה אכלתם?'), 'review.grams', fmt(num(r.grams, 100) || 100, 0), { unit: t('g', 'ג׳'), live: 'review' })}
       ${r.productOnly ? '' : `<div class="card tight"><div class="row between"><span class="muted">${t('Total', 'סה״כ')}</span><span id="rv-total" class="accent xbold" style="font-size:20px"></span></div></div>`}` : ''}
     ${showSaveProduct && !r.productOnly ? `<label class="check"><input type="checkbox" data-bind="review.saveProduct" ${r.saveProduct ? 'checked' : ''}> ${t('Save to My products — recognize this barcode next time', 'שמירה במוצרים שלי — הברקוד יזוהה בפעם הבאה')}</label>` : ''}
     <div style="flex:1"></div>
@@ -1178,14 +1174,14 @@ function renderWorkouts() {
       <div class="bold">${msg}</div></div>
     <button class="btn" data-a="newWorkout">＋ ${t('New workout', 'אימון חדש')}</button>
     <button class="btn ghost" data-a="exGuide">📖 ${t('Exercise guide · how to & muscles', 'מדריך תרגילים · ביצוע ושרירים')}</button>
-    ${list.length ? list.map((w) => `<div class="card tap" data-a="editWorkout" data-arg="${w.id}">
+    ${list.length ? `<div class="list">${list.map((w) => `<div class="card tap" data-a="editWorkout" data-arg="${w.id}">
       <div class="row"><div class="emoji">${wEmoji(w.name)}</div><div class="grow"><div class="bold ellipsis">${esc(w.name)}</div>
         <div class="muted tiny">${esc(w.date === today() ? t('Today', 'היום') : dfmt(w.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${w.minutes ? ` · ${w.minutes} ${t('min', 'דק׳')}` : ''}</div></div>
         ${workoutMuscles(w).length ? `<button class="pill" data-a="workoutMuscles" data-arg="${w.id}" aria-label="${t('Muscles worked', 'שרירים שעבדו')}">💪</button>` : ''}<button class="pill" data-a="repeatWorkout" data-arg="${w.id}">🔁 ${t('Repeat', 'חזרה')}</button></div>
       <div class="row wrap" style="gap:6px;margin-top:10px"><span class="spill">${w.exercises.length} ${t('exercises', 'תרגילים')}</span>${setCount(w) ? `<span class="spill">${setCount(w)} ${t('sets', 'סטים')}</span>` : ''}${volume(w) ? `<span class="spill">${grouped(volume(w))} ${t('kg', 'ק״ג')}</span>` : ''}
         ${w.exercises.filter((e) => e.cardio && num(e.dist)).map((e) => `<span class="spill">${cardioOf(e)?.[3] || ''} ${fmt(num(e.dist), 2)} ${distLabel(cardioOf(e)?.[5])}</span>`).join('')}${burned(w) ? `<span class="spill">🔥 ${grouped(burned(w))} ${t('kcal', 'קק״ל')}</span>` : ''}</div>
-      ${w.exercises.length ? `<div class="muted small ellipsis" style="margin-top:8px">${esc(w.exercises.map((e) => e.name).join(' · '))}</div>` : ''}</div>`).join('')
-    : `<div class="card"><div class="row"><div class="emoji lg" style="background:color-mix(in srgb, var(--lilac) 20%, transparent)">💪</div><div><div class="bold">${t('No workouts yet', 'עוד אין אימונים')}</div>
+      ${w.exercises.length ? `<div class="muted small ellipsis" style="margin-top:8px">${esc(w.exercises.map((e) => e.name).join(' · '))}</div>` : ''}</div>`).join('')}</div>`
+    : `<div class="card"><div class="row"><div class="emoji lg">💪</div><div><div class="bold">${t('No workouts yet', 'עוד אין אימונים')}</div>
       <div class="muted small">${t('Log weights (sets, reps, kg) or cardio like walking and swimming (time, distance, calories).', 'תעדו כוח (סטים, חזרות, ק״ג) או אירובי כמו הליכה ושחייה (זמן, מרחק, קלוריות).')}</div></div></div></div>`}
   </div>${''}`;
 }
@@ -1334,7 +1330,7 @@ function renderWeight() {
   return `<div class="sun"><div class="over">${t('Current weight', 'משקל נוכחי')}</div>
       <div class="row between" style="align-items:flex-end"><div><span class="big">${fmt(cur)}</span> <span class="bold" style="font-size:20px">${t('kg', 'ק״ג')}</span></div>
         <div class="xbold" style="font-size:20px">${Math.abs(change) < 0.05 ? '0' : (change > 0 ? '+' : '−') + fmt(Math.abs(change))} ${t('kg', 'ק״ג')} ${Math.abs(change) >= 0.05 && goodDir ? '🎉' : ''}</div></div>
-      <div class="bar" style="margin:14px 0 8px;height:10px;background:color-mix(in srgb, var(--on) 14%, transparent)"><i style="width:${frac * 100}%;background:var(--on)"></i></div>
+      <div class="bar" style="margin:14px 0 8px"><i style="width:${frac * 100}%"></i></div>
       <div class="row between soft small bold"><span>${t('Start', 'התחלה')} ${fmt(p.startWeight)} ${t('kg', 'ק״ג')}</span><span>🎯 ${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</span></div>
       <button class="btn dark" style="margin-top:14px" data-a="logWeight">${t('Log weight', 'תיעוד משקל')}</button></div>
     <div class="stats3"><div class="stat"><div>🧮</div><div class="over">BMI</div><div class="v">${fmt(b)}</div><div class="small bold" style="color:${b >= 18.5 && b < 25 ? 'var(--mint)' : 'var(--deep)'}">${bmiLabel(b)}</div></div>
@@ -1342,8 +1338,8 @@ function renderWeight() {
       <div class="stat"><div>🎯</div><div class="over">${t('To goal', 'עד היעד')}</div><div class="v">${fmt(toGoal)}</div><div class="muted small">${t('kg', 'ק״ג')}</div></div></div>
     <div class="card"><div class="over" style="margin-bottom:8px">${t('Trend', 'מגמה')}</div>${sorted.length < 2 ? `<div class="muted">${t('Log your weight a few times to see your trend line 📈', 'תעדו משקל כמה פעמים כדי לראות גרף 📈')}</div>` : chart(sorted, p.goalWeight)}</div>
     <h2>${t('History', 'היסטוריה')}</h2>
-    ${[...sorted].reverse().map((w) => `<div class="card tight"><div class="row"><span class="grow muted">${esc(dfmt(w.date, { day: 'numeric', month: 'short', year: 'numeric' }))}</span>
-      <b>${fmt(w.kg)} ${t('kg', 'ק״ג')}</b><button class="iconbtn" data-a="delWeight" data-arg="${w.id}">🗑️</button></div></div>`).join('')}`;
+    ${`<div class="list">${[...sorted].reverse().map((w) => `<div class="card tight"><div class="row"><span class="grow muted">${esc(dfmt(w.date, { day: 'numeric', month: 'short', year: 'numeric' }))}</span>
+      <b>${fmt(w.kg)} ${t('kg', 'ק״ג')}</b><button class="iconbtn" data-a="delWeight" data-arg="${w.id}">🗑️</button></div></div>`).join('')}</div>`}`;
 }
 function chart(data, goal) {
   const W = 320, H = 150, pad = 10;
@@ -1389,7 +1385,7 @@ function renderSettings() {
     <div class="pills" role="navigation" aria-label="${t('Jump to', 'קפיצה אל')}">${jump('set-me', t('😎 Profile', '😎 פרופיל'))}${jump('set-look', t('🎨 Look', '🎨 מראה'))}${jump('set-goals', t('🎯 Targets', '🎯 יעדים'))}${jump('set-prod', t('🏷️ Products', '🏷️ מוצרים'))}${jump('set-backup', t('💾 Backup', '💾 גיבוי'))}</div>
     ${accountCard()}
     ${notifCard()}
-    <div class="sun" id="set-me" style="padding:18px"><div class="row" style="gap:14px"><div class="emoji lg" style="background:color-mix(in srgb, var(--on) 10%, transparent)">😎</div>
+    <div class="sun" id="set-me"><div class="row" style="gap:14px"><div class="emoji lg">😎</div>
       <div class="grow"><h2>${esc(p.name)}</h2><div class="soft small">${p.sex === 'male' ? t('Male', 'זכר') : t('Female', 'נקבה')} · ${p.age} · ${p.heightCm} ${t('cm', 'ס״מ')} · ${actLabels()[p.activity][0]}</div>
       <div class="soft small">${t('Goal', 'יעד')} ${fmt(p.goalWeight)} ${t('kg', 'ק״ג')}</div></div></div>
       <button class="btn dark sm" style="margin-top:12px" data-a="editProfile">✏️ ${t('Edit profile & recalculate', 'עריכת פרופיל וחישוב מחדש')}</button></div>
@@ -1397,7 +1393,7 @@ function renderSettings() {
     <div class="card" id="set-look">${title('🎨', t('Color theme', 'ערכת צבעים'))}<div class="muted small" style="margin:-4px 0 12px">${t('Pick the look you like — it changes the whole app.', 'בחרו את המראה שאתם אוהבים — זה משנה את כל האפליקציה.')}</div>
       <div class="row" style="margin-bottom:12px;flex-wrap:wrap">${[['auto', t('📱 Like my phone', '📱 לפי הטלפון')], ['light', t('☀️ Light', '☀️ בהיר')], ['dark', t('🌙 Dark', '🌙 כהה')]].map(([m, l]) => pill(l, (s.mode || 'auto') === m, 'mode', m)).join('')}</div>
       <div class="themes">${THEMES.map((th) => { const on = s.theme === th.id; return `<button class="sw" data-a="theme" data-arg="${th.id}" style="background:${th.bg};border-color:${on ? th.accent : th.line};border-width:${on ? 2.5 : 1}px">
-        <div class="g" style="background:linear-gradient(135deg,${th.light},${th.accent},${th.deep});color:${th.bg}">${on ? '✓' : th.emoji}</div><div class="c" style="background:${th.card2}"></div>
+        <div class="g" style="background:${th.accent};color:${th.bg}">${on ? '✓' : th.emoji}</div><div class="c" style="background:${th.card2}"></div>
         <div class="n" style="color:${on ? th.accent : th.text}">${he ? th.he : th.en}</div></button>`; }).join('')}</div></div>
 
     <div class="card">${title('🌍', t('Language', 'שפה'))}<div class="row">${chip('English', '', !he, 'lang', 'en')}${chip('עברית', '', he, 'lang', 'he')}</div></div>
@@ -1424,7 +1420,7 @@ function renderSettings() {
     <div class="muted tiny" style="margin-bottom:6px">${t('Not medical advice. Food data:', 'לא ייעוץ רפואי. נתוני מזון:')} <a class="link" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) · USDA FoodData Central</div>
     <div class="row between" style="padding:6px 0"><span class="small">🐾 ${t('Pet tab', 'לשונית החיה')}</span>${pill(petOn() ? t('On', 'פועל') : t('Off', 'כבוי'), petOn(), 'petTabToggle', '')}</div>
     <button class="link danger" style="padding:10px 0" data-a="resetAll">${t('Reset all data', 'איפוס כל הנתונים')}</button>
-    <div class="muted tiny center">Kalo web · v58</div>
+    <div class="muted tiny center">Kalo web · v59</div>
   </div>`;
 }
 
@@ -1481,7 +1477,7 @@ function renderOnboarding() {
     }
   }
   return `<div class="ob">${o.step > 0 ? prog : ''}<div class="body">${body}</div>
-    <div class="row">${back ? `<button class="btn ghost" style="width:auto;padding:16px 22px" data-a="obBack">←</button>` : ''}<button class="${nextCls}" data-a="obNext">${next}</button></div></div>`;
+    <div class="row">${back ? `<button class="btn ghost" style="width:auto;padding:16px 22px" data-a="obBack"><span class="flip">←</span></button>` : ''}<button class="${nextCls}" data-a="obNext">${next}</button></div></div>`;
 }
 
 // ============================ images ============================
@@ -1922,7 +1918,7 @@ Object.assign(ACT, {
       if (!(num(r.calories) > 0)) { toast(t('Add the calories 🔥', 'הוסיפו קלוריות 🔥')); return 'skip'; }
       if (!String(r.name || '').trim()) r.name = t('Quick add', 'הוספה מהירה');
       // no weight: one serving. Its hidden weight only has to keep the per-100 g numbers possible
-      if (!(num(r.grams) > 0)) { r.grams = Math.ceil(Math.max(100, num(r.calories) / 8, num(r.protein), num(r.carbs), num(r.fat))); r.noGrams = true; }
+      if (!(num(r.grams) > 0)) { r.grams = Math.ceil(Math.max(100, num(r.calories) / 8, num(r.protein) + num(r.carbs) + num(r.fat))); r.noGrams = true; }
     }
     if (!String(r.name || '').trim()) { toast(t('Add a name first ✏️', 'הוסיפו שם קודם ✏️')); return 'skip'; }
     if (!r.productOnly && !(num(r.grams) > 0)) { toast(t('Add the weight in grams ⚖️', 'הוסיפו משקל בגרמים ⚖️')); return 'skip'; }
@@ -2219,16 +2215,16 @@ function searchFoods(q, list = allFoods()) {
 function commonList() {
   const q = (U.common.q || '').trim().toLowerCase();
   const shown = searchFoods(q, allFoods().filter((f) => U.common.cat === 'all' || f.cat === U.common.cat || (U.common.cat === 'mine' && isMine(f))));
-  const add = `<div class="card tight tap" data-a="newCustom" style="border-color:var(--atext)"><div class="row">
+  const add = `<div class="card tight tap" data-a="newCustom"><div class="row">
     <div class="emoji">✍️</div><div class="grow"><div class="bold">${t('Add your own food', 'הוספת מאכל משלך')}</div>
     <div class="muted tiny">${t('Saved here for next time', 'נשמר כאן לפעם הבאה')}</div></div>
     <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`;
-  if (!shown.length) return add + `<div class="muted" style="padding:20px 0">${t('Nothing found — try another word, or use Manual entry.', 'לא נמצא — נסו מילה אחרת, או הזנה ידנית.')}</div>`;
-  return add + shown.map((f) => `<div class="card tight tap" data-a="pickCommon" data-arg="${f.id}"><div class="row">
+  if (!shown.length) return `<div class="list">${add}</div>` + `<div class="muted" style="padding:20px 0">${t('Nothing found — try another word, or use Manual entry.', 'לא נמצא — נסו מילה אחרת, או הזנה ידנית.')}</div>`;
+  return `<div class="list">${add}` + shown.map((f) => `<div class="card tight tap" data-a="pickCommon" data-arg="${f.id}"><div class="row">
     <div class="emoji">${f.emoji}</div><div class="grow"><div class="bold">${esc(cfName(f))}</div>
     <div class="muted tiny">${Math.round(f.kcal)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}${f.unitG ? ` · 1 ${esc(cfUnit(f))} ≈ ${Math.round((f.kcal * f.unitG) / 100)} ${t('kcal', 'קק״ל')}` : ''}</div></div>
     ${isMine(f) ? `<button class="link muted small" data-a="editCustom" data-arg="${f.id}">${t('Edit', 'עריכה')}</button>` : ''}
-    <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`).join('');
+    <span class="accent" style="font-size:24px;font-weight:900">＋</span></div></div>`).join('') + '</div>';
 }
 function renderCommon() {
   return `<div class="full" style="position:static"><div class="inner">
@@ -2355,27 +2351,27 @@ function findBody() {
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px">
         ${small('🖼️', t('Gallery', 'גלריה'), 'galleryMeal')}${small('🧾', t('Label', 'תווית'), 'labelPhoto')}${small('⚡', t('Quick add', 'הוספה מהירה'), 'manualFood')}${small('⭐', t('My food', 'מאכל שלי'), 'newCustom')}</div>
       ${sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה'))}
-      ${recent.length ? recent.map(recentRow).join('') : `<div class="muted small" style="padding:6px 2px;overflow-wrap:anywhere">${t('Foods you log show up here, so you can add them again in one tap.', 'מאכלים שתתעדו יופיעו כאן, כדי להוסיף אותם שוב בלחיצה.')}</div>`}`;
+      ${recent.length ? `<div class="list">${recent.map(recentRow).join('')}</div>` : `<div class="muted small" style="padding:6px 2px;overflow-wrap:anywhere">${t('Foods you log show up here, so you can add them again in one tap.', 'מאכלים שתתעדו יופיעו כאן, כדי להוסיף אותם שוב בלחיצה.')}</div>`}`;
   }
   const has = (x) => String(x || '').toLowerCase().includes(q);
   const code = /^\d{8,14}$/.test(q) ? q : null;
-  const barcode = code ? sec('🏷️ ' + t('Barcode', 'ברקוד')) + `<div class="card tight tap" data-a="findBarcode" data-arg="${code}" style="border-color:var(--atext)"><div class="row">
+  const barcode = code ? sec('🏷️ ' + t('Barcode', 'ברקוד')) + `<div class="list"><div class="card tight tap" data-a="findBarcode" data-arg="${code}"><div class="row">
       <div class="emoji">🏷️</div><div class="grow" style="min-width:0"><div class="bold">${t('Look up barcode', 'חיפוש ברקוד')} ${code}</div>
-      <div class="muted tiny">${t('Kalo users, Open Food Facts & USDA — Israel and worldwide', 'משתמשי Kalo, Open Food Facts ו-USDA — ישראל ועולם')}</div></div>${plusBtn('findBarcode', code)}</div></div>` : '';
+      <div class="muted tiny">${t('Kalo users, Open Food Facts & USDA — Israel and worldwide', 'משתמשי Kalo, Open Food Facts ו-USDA — ישראל ועולם')}</div></div>${plusBtn('findBarcode', code)}</div></div></div>` : '';
   const rec = recent.filter((f) => has(baseOf(f).name)).slice(0, 6);
   const foods = searchFoods(q).slice(0, 30);
   const prods = (D.products || []).filter((pr) => has(pr.name) || (/^\d+$/.test(q) && String(pr.barcode).includes(q))).slice(0, 10);
   const on = U.find.online;
   const online = !on || on.q !== q ? `<div class="muted small" style="padding:6px 2px">🔎 ${t('Searching…', 'מחפש…')}</div>`
     : on.loading ? `<div class="muted small" style="padding:6px 2px">🔎 ${t('Searching…', 'מחפש…')}</div>`
-    : on.items.length ? on.items.map((x, i) => `<div class="card tight tap" data-a="pickOnline" data-arg="${i}"><div class="row">
+    : on.items.length ? `<div class="list">${on.items.map((x, i) => `<div class="card tight tap" data-a="pickOnline" data-arg="${i}"><div class="row">
         <div class="emoji">🛒</div><div class="grow" style="min-width:0"><div class="bold ellipsis">${esc(x.name)}</div>
-        <div class="muted tiny">${Math.round(x.kcal)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}${x.unitG ? ` · ${t('serving', 'מנה')} ${Math.round(x.unitG)} ${t('g', 'ג׳')}` : ''}</div></div>${plusBtn('pickOnline', i)}</div></div>`).join('')
+        <div class="muted tiny">${Math.round(x.kcal)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}${x.unitG ? ` · ${t('serving', 'מנה')} ${Math.round(x.unitG)} ${t('g', 'ג׳')}` : ''}</div></div>${plusBtn('pickOnline', i)}</div></div>`).join('')}</div>`
     : `<div class="muted small" style="padding:6px 2px">${on.error ? t('Couldn’t search online right now.', 'החיפוש ברשת לא זמין כרגע.') : t('Nothing found online.', 'לא נמצא ברשת.')}</div>`;
-  return barcode + (rec.length ? sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה')) + rec.map(recentRow).join('') : '')
-    + (foods.length ? sec('🥚 ' + t('Foods', 'מאכלים')) + foods.map(foodHit).join('') : '')
-    + (prods.length ? sec('🏷️ ' + t('My products', 'המוצרים שלי')) + prods.map((pr) => `<div class="card tight tap" data-a="pickProduct" data-arg="${esc(pr.barcode)}"><div class="row">
-        <div class="emoji">🏷️</div><div class="grow" style="min-width:0"><div class="bold ellipsis">${esc(pr.name)}</div><div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}</div></div>${plusBtn('pickProduct', pr.barcode)}</div></div>`).join('') : '')
+  return barcode + (rec.length ? sec('🕘 ' + t('Recently eaten', 'נאכל לאחרונה')) + `<div class="list">${rec.map(recentRow).join('')}</div>` : '')
+    + (foods.length ? sec('🥚 ' + t('Foods', 'מאכלים')) + `<div class="list">${foods.map(foodHit).join('')}</div>` : '')
+    + (prods.length ? sec('🏷️ ' + t('My products', 'המוצרים שלי')) + `<div class="list">${prods.map((pr) => `<div class="card tight tap" data-a="pickProduct" data-arg="${esc(pr.barcode)}"><div class="row">
+        <div class="emoji">🏷️</div><div class="grow" style="min-width:0"><div class="bold ellipsis">${esc(pr.name)}</div><div class="muted tiny">${Math.round(pr.calories)} ${t('kcal / 100 g', 'קק״ל / 100 ג׳')}</div></div>${plusBtn('pickProduct', pr.barcode)}</div></div>`).join('')}</div>` : '')
     + (code ? '' : sec('🌍 ' + t('Products online (Open Food Facts)', 'מוצרים ברשת (Open Food Facts)')) + online)
     + `<button class="btn ghost" style="margin-top:12px" data-a="manualNamed">✍️ ${t(`Add “${esc(U.find.q.trim())}” manually`, `הוספת ״${esc(U.find.q.trim())}״ ידנית`)}</button>`;
 }
